@@ -6,7 +6,7 @@ node_modules/
 dist/
 .output/
 .wxt/
-data/
+/data/
 logs/
 *.sqlite3*
 *.db

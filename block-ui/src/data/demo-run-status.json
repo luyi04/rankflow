@@ -1,0 +1,19 @@
+{
+  "_comment": "SAMPLE/PLACEHOLDER values for local DEMO mode only. Not a live crawl_run or Base export.",
+  "runAt": "2026-09-25T09:29:00+07:00",
+  "status": "success",
+  "pairsTotal": 8,
+  "pairsFound": 5,
+  "pairsNotFound": 3,
+  "pairsFailed": 0,
+  "error": null,
+  "lastPulledAt": "2026-09-25T08:34:00+07:00",
+  "scheduleNote": "Tắt lịch (Tue–Fri 09:55 ICT)",
+  "schedule": {
+    "enabled": false,
+    "days": ["Tue", "Wed", "Thu", "Fri"],
+    "time": "09:55"
+  },
+  "runId": "demo-run-20260925",
+  "watchlistId": "default"
+}
