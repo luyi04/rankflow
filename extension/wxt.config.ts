@@ -7,7 +7,7 @@ export default defineConfig({
     name: "2J",
     short_name: "2J",
     description: "RankFlow worker: idles until the backend has a job, then crawls Amazon US organic keyword ranks in Chrome and reports results.",
-    version: "0.3.5",
+    version: "0.3.6",
     icons: { 16: "icon-16.png", 32: "icon-32.png", 48: "icon-48.png", 128: "icon-128.png" },
     permissions: ["storage", "scripting", "notifications", "alarms"],
     host_permissions: ["http://localhost/*", "http://127.0.0.1/*", "https://www.amazon.com/*"],

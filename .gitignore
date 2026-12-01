@@ -14,3 +14,7 @@ __pycache__/
 *.pyc
 *.zip
 .DS_Store
+# Local machine / runtime (never publish)
+chrome-profile/
+.mpdev-cli/
+*.pid

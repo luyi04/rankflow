@@ -86,7 +86,11 @@ cd extension && npm ci && npm test && npm run build      # output: extension/.ou
 3. **Live on**: set `RANKFLOW_LIVE_ENABLED=1`, restart `serve`, press **Chạy ngay** in the block (writes a `run_request`). Expect: `run_request` → claimed/running/done, a `crawl_run` row, `snapshot` rows, heatmap cells for today. Spot-check one rank by hand on amazon.com with the same ZIP.
 
 ## 8. Daily operation
-- Schedule per watchlist in the block (`schedule_enabled`, days, `HH:MM` in `RANKFLOW_TIMEZONE`).
+- Collect only through the Chrome window that has the 2J extension loaded. Do not call external product APIs (Amazon PA-API, Keepa, or similar).
+- Keep **one** Chrome window. Never minimize the crawl window (Chrome throttles minimized windows; see pitfalls).
+- Before each crawl, set Amazon's top-left delivery address to US ZIP **10001**, refresh, and confirm the page shows **USD** and **10001**.
+- If Amazon shows a checkbox labeled **I am human** and a **Continue shopping** button, the extension clicks those controls itself and continues the crawl (ZIP already set, then the SERP scan). This is a normal page click, not captcha-solving and not a reason to mark the keyword unverified. A real character/image CAPTCHA (`#captchacharacters`, `form[action*='validateCaptcha']`, or "enter the characters you see below") is still treated as blocked / `unverified_blocked` after retries — the worker never fills or solves those.
+- Schedule per watchlist in the block (`schedule_enabled`, days, `HH:MM` in the schedule timezone).
 - `python3 backend/rankflow.py members sync --dry-run` → then without `--dry-run` (live) to refresh the owner picker (also runs automatically after `serve` starts and daily).
 
 ## 9. Token renewal
@@ -103,5 +107,6 @@ cd extension && npm ci && npm test && npm run build      # output: extension/.ou
 - **App contact range limits member sync**: the app token only sees people inside its contact range → use the lark-cli **user token** (`members sync --source auto|user`) for the whole org.
 - **Sponsored banners count**: Amazon top brand banners / sponsored carousels are not organic tiles; the parser skips `AdHolder`/`sspa`/label-classed ads so organic rank is not shifted. If Amazon changes layout, check `extension/src/serp.ts` tests before trusting ranks.
 - **Minimized window**: Chrome throttles/blocks rendering in minimized windows, so crawls stall or time out. Keep the crawl window open (it can be behind other windows) and the machine awake.
+- **"I am human" / Continue shopping** is a soft interstitial: the worker ticks the checkbox, clicks Continue shopping, and resumes. Do not treat it as captcha-cracking. If clicking does not clear the page, or a real character CAPTCHA appears, the existing blocked / backoff path still applies.
 - **People field ids are app-scoped**: `owner` open_ids (`ou_…`) belong to *this* app; switching apps invalidates stored owners.
 - Do not rename Base tables/columns: everything is matched by name.

@@ -4,6 +4,7 @@ import { BackendError, WORKER_VERSION, claimJob, fetchGroups, postFail, postResu
 import { heartbeatInterval, jobToRequest } from "../src/job";
 import { getSettings, type ExtensionSettings } from "../src/settings";
 import { accumulatePage, newRankState, scanSerpPage, serpSignature, type SerpLayout, type SerpScan } from "../src/serp";
+import { inspectAmazonChallenge, type AmazonChallenge } from "../src/interstitial";
 import { TabPool, createCrawlWindowTabs, runSlots, type TabApi } from "../src/scheduler";
 import { badgeFor, runPercent } from "../src/status";
 import { DEFAULT_THROTTLE, NavGate, captchaBackoff, type NavKind, type Throttle } from "../src/throttle";
@@ -137,11 +138,71 @@ async function waitForAmazonPage(tabId: number): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 750));
 }
 
-async function waitForAmazonSearchReady(tabId: number, keyword: string, pageNumber: number, ctl: RunControl, navStartedAt: number, timeoutMs = 25_000): Promise<void> {
+async function inspectTab(tabId: number, mode: "classify" | "click"): Promise<AmazonChallenge> {
+  const [execution] = await chrome.scripting.executeScript({
+    target: { tabId },
+    args: [mode],
+    func: inspectAmazonChallenge
+  });
+  return (execution?.result as AmazonChallenge | undefined) ?? { kind: "none", message: "" };
+}
+
+/**
+ * If Amazon shows the "I am human" checkbox + "Continue shopping" button, click them
+ * like a person would and wait for the interstitial to go away. A real character CAPTCHA
+ * is left untouched and reported as captcha.
+ */
+async function dismissHumanInterstitial(tabId: number, ctl: RunControl, timeoutMs = 15_000): Promise<"none" | "cleared" | "captcha" | "failed"> {
+  const classify = async () => {
+    try {
+      return await inspectTab(tabId, "classify");
+    } catch {
+      return null;
+    }
+  };
+  let challenge = await classify();
+  if (!challenge || challenge.kind === "none") return "none";
+  if (challenge.kind === "character_captcha" || challenge.kind === "blocked") return "captcha";
+  void logEvent("info", 'Amazon "I am human" / Continue shopping — clicking through (normal page click, not captcha solving).');
+  try {
+    await inspectTab(tabId, "click");
+  } catch {
+    return "failed";
+  }
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
     throwIfStopped(ctl);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    challenge = await classify();
+    if (!challenge) continue;
+    if (challenge.kind === "none") return "cleared";
+    if (challenge.kind === "character_captcha") return "captcha";
+    if (challenge.kind === "blocked") return "captcha";
+  }
+  return "failed";
+}
+
+async function waitForAmazonSearchReady(tabId: number, keyword: string, pageNumber: number, ctl: RunControl, navStartedAt: number, timeoutMs = 25_000): Promise<void> {
+  const started = Date.now();
+  let dismissedInterstitial = false;
+  while (Date.now() - started < timeoutMs) {
+    throwIfStopped(ctl);
     try {
+      const [origin] = await chrome.scripting.executeScript({
+        target: { tabId },
+        args: [navStartedAt - 1_000],
+        func: (notBefore: number) => performance.timeOrigin >= notBefore
+      });
+      if (origin?.result && !dismissedInterstitial) {
+        const challenge = await inspectTab(tabId, "classify").catch(() => null);
+        if (challenge?.kind === "character_captcha" || challenge?.kind === "blocked") return;
+        if (challenge?.kind === "human_continue") {
+          dismissedInterstitial = true;
+          const dismissed = await dismissHumanInterstitial(tabId, ctl);
+          if (dismissed === "captcha") return;
+          // cleared / failed / none: keep waiting for the SERP (or let scan handle a leftover interstitial)
+        }
+      }
       const [execution] = await chrome.scripting.executeScript({
         target: { tabId },
         args: [keyword, pageNumber, navStartedAt - 1_000],
@@ -150,9 +211,11 @@ async function waitForAmazonSearchReady(tabId: number, keyword: string, pageNumb
           if (performance.timeOrigin < notBefore) return false;
           const url = new URL(location.href);
           const correctPage = url.hostname.endsWith("amazon.com") && url.pathname === "/s" && url.searchParams.get("k") === expectedKeyword && Number(url.searchParams.get("page") ?? "1") === expectedPage;
-          if (!correctPage) return false;
           const bodyText = document.body?.innerText ?? "";
-          return Boolean(document.querySelector("[data-component-type='s-search-result'][data-asin], #captchacharacters, form[action*='validateCaptcha']")) || /no results for|did not match any products|enter the characters you see below|sorry, we just need to make sure you're not a robot/i.test(bodyText);
+          const captcha = Boolean(document.querySelector("#captchacharacters, form[action*='validateCaptcha']")) || /enter the characters you see below/i.test(bodyText);
+          if (captcha) return true;
+          if (!correctPage) return false;
+          return Boolean(document.querySelector("[data-component-type='s-search-result'][data-asin]")) || /no results for|did not match any products/i.test(bodyText);
         }
       });
       if (execution?.result) return;
@@ -199,6 +262,9 @@ async function setAmazonPostalCode(postalCode: string, ctl: RunControl): Promise
   {
     await waitForCommit(tab.id, navStartedAt, ctl);
     await waitForAmazonPage(tab.id);
+    const dismissed = await dismissHumanInterstitial(tab.id, ctl);
+    if (dismissed === "captcha") throw new Error("Amazon yêu cầu CAPTCHA.");
+    if (dismissed === "failed") throw new Error("Amazon I am human / Continue shopping interstitial did not clear after clicking.");
     const [execution] = await chrome.scripting.executeScript({
       target: { tabId: tab.id },
       args: [postalCode],
@@ -279,11 +345,19 @@ async function scanKeyword(keyword: string, queryTargets: DirectQueryTarget[], r
         await waitForAmazonSearchReady(tabId, keyword, pageNumber, ctl, navStartedAt);
         settleMs = await waitForSerpSettle(tabId, ctl);
         scan = await scanPage(tabId);
+        if (scan.kind === "human_continue") {
+          const dismissed = await dismissHumanInterstitial(tabId, ctl);
+          if (dismissed === "cleared" || dismissed === "none") {
+            await waitForAmazonSearchReady(tabId, keyword, pageNumber, ctl, navStartedAt);
+            settleMs += await waitForSerpSettle(tabId, ctl);
+            scan = await scanPage(tabId);
+          }
+        }
       } finally {
         ctl.gate.settle(slot);
       }
       timing.settleMs = (timing.settleMs ?? 0) + settleMs;
-      if (scan.kind === "blocked") throw new AmazonBlocked(scan.message);
+      if (scan.kind === "blocked" || scan.kind === "human_continue") throw new AmazonBlocked(scan.kind === "human_continue" ? "Amazon I am human / Continue shopping interstitial did not clear after clicking." : scan.message);
       ctl.consecutiveBlocks = 0;
       timing.pages = pageNumber;
       if (scan.kind === "parser_error") {

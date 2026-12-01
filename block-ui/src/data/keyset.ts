@@ -1,5 +1,5 @@
 /**
- * Bộ key: load / diff / save watchlist_item + watchlist settings.
+ * 监控词: load / diff / save watchlist_item + watchlist settings.
  * Never deletes a pair — removal is enabled=false. No crawl on save.
  */
 import type { IOpenCellValue, IRecord } from '@lark-opdev/block-bitable-api';
@@ -12,6 +12,8 @@ import {
   WATCHLIST_SETTINGS_TABLE_ID,
   WATCHLIST_TABLE_ID,
 } from '../config';
+import { isDefaultWatchlist } from '../utils/status';
+import { scheduleTzDisplayValue, type ScheduleTz } from '../utils/time';
 import type { DataSourceMode } from '../types';
 import { asNumber, asString, asUser, userLabel } from '../utils/cellValue';
 import {
@@ -25,6 +27,7 @@ import {
 } from '../utils/schedule';
 import { membersFromRows, mergeOwnerOptions, type OwnerOption } from './members';
 import { errCode, errMessage, listRecords, tableById, tryBitable, type BitableHost } from './schema';
+import { zh } from '../i18n/zh-CN';
 
 const ASIN_RE = /^(B0[A-Z0-9]{8}|\d{9}[\dX])$/i;
 const MAX_TOP_N = 1000;
@@ -53,6 +56,7 @@ export interface WatchlistSettings {
   schedule_enabled: boolean;
   schedule_days: DayToken[];
   schedule_time: string;
+  schedule_tz: string;
 }
 
 export interface MemberSource {
@@ -94,6 +98,7 @@ export interface SettingsDraft {
   schedOn: boolean;
   schedDays: DayToken[];
   schedTime: string;
+  schedTz: ScheduleTz;
 }
 
 export interface PairRef {
@@ -171,7 +176,7 @@ export function parseGroup(g: GroupDraft): ParsedGroup {
     const a = raw.trim().toUpperCase();
     if (!a) continue;
     if (!ASIN_RE.test(a)) {
-      errors.push(`ASIN không hợp lệ: ${raw.trim()}`);
+      errors.push(zh.errors.invalidAsin(raw));
       continue;
     }
     if (seenA.has(a)) continue;
@@ -194,16 +199,17 @@ export function settingsErrors(settings: SettingsDraft): string[] {
   const top = settings.top.trim();
   const n = Number(top);
   if (!/^\d+$/.test(top) || !Number.isInteger(n) || n < 1 || n > MAX_TOP_N) {
-    errs.push(`Top phải là số nguyên 1–${MAX_TOP_N}.`);
+    errs.push(zh.errors.topRange(MAX_TOP_N));
   }
   if (settings.zipOn && !/^\d{5}$/.test(settings.zip.trim())) {
-    errs.push('ZIP phải gồm 5 chữ số.');
+    errs.push(zh.errors.zipDigits);
   }
   errs.push(
     ...scheduleErrors({
       enabled: settings.schedOn,
       days: settings.schedDays,
       time: settings.schedTime,
+      tz: settings.schedTz,
     })
   );
   return errs;
@@ -254,7 +260,7 @@ export function groupsFromItems(items: KeySetItem[]): { groups: GroupDraft[]; no
     byName.set(b.group, set);
   }
   for (const [name, owners] of byName) {
-    if (owners.size > 1) notes.push(`Nhóm “${name}” được tách thành nhiều thẻ theo owner.`);
+    if (owners.size > 1) notes.push(zh.errors.groupSplitByOwner(name));
   }
 
   const groups: GroupDraft[] = [];
@@ -280,8 +286,8 @@ export function groupsFromItems(items: KeySetItem[]): { groups: GroupDraft[]; no
     } else {
       notes.push(
         b.group
-          ? `Nhóm “${b.group}” không phải hình chữ nhật ASIN×keyword — đã tách theo ASIN.`
-          : 'Một số cặp không có group được gom theo ASIN.'
+          ? zh.errors.groupNotRect(b.group)
+          : zh.errors.ungroupedByAsin
       );
       const perAsin = new Map<string, string[]>();
       for (const p of b.pairs) {
@@ -424,12 +430,14 @@ function settingsDiff(cur: WatchlistSettings, draft: SettingsDraft): SettingChan
   push('schedule_enabled', cur.schedule_enabled ? 'true' : 'false', draft.schedOn ? 'true' : 'false', 'schedule');
   push('schedule_days', daysFrom, daysTo, 'schedule');
   push('schedule_time', cur.schedule_time || '', draft.schedTime.trim(), 'schedule');
+  push('schedule_tz', scheduleTzDisplayValue(cur.schedule_tz), scheduleTzDisplayValue(draft.schedTz), 'schedule');
   // schedule_note is derived display text — only include it when a structured schedule field actually changed.
   if (out.length > before) {
     const noteTo = scheduleNoteText({
       enabled: draft.schedOn,
       days: draft.schedDays,
       time: draft.schedTime.trim(),
+      tz: draft.schedTz,
     });
     push('schedule_note', cur.schedule_note || '', noteTo, 'schedule');
   }
@@ -458,9 +466,9 @@ export function formatSaveError(e: unknown): string {
     /Error code:\s*B4/i.test(msg) ||
     /\(Error code:B4\)/i.test(msg);
   if (isPerm) {
-    return 'Không lưu được: bạn chỉ có quyền xem Base này. Nhờ chủ Base Share với quyền Can edit.';
+    return zh.errors.saveViewOnly;
   }
-  return `Lưu thất bại: ${msg}`;
+  return zh.errors.saveFailed(msg);
 }
 
 export async function checkWritePermission(bitable: BitableHost): Promise<{ ok: boolean }> {
@@ -520,6 +528,7 @@ function settingsFromRecord(rec: IRecord | undefined): WatchlistSettings {
       schedule_enabled: false,
       schedule_days: [],
       schedule_time: '',
+      schedule_tz: '美西时间',
     };
   }
   const days = parseDays(asString(recField(rec, S.schedule_days))).days;
@@ -537,6 +546,7 @@ function settingsFromRecord(rec: IRecord | undefined): WatchlistSettings {
     schedule_enabled: asBoolCell(enabledRaw, asString(enabledRaw)),
     schedule_days: days,
     schedule_time: asString(recField(rec, S.schedule_time)),
+    schedule_tz: scheduleTzDisplayValue(asString(recField(rec, S.schedule_tz))),
   };
 }
 
@@ -572,8 +582,8 @@ export async function loadKeySet(): Promise<KeySetData> {
     const file = await loadDemoWatchlist();
     return demoData(
       bitable
-        ? 'Chưa resolve được bảng watchlist_item.'
-        : 'Host bitable không khả dụng (chạy ngoài Base). DEMO: không thể lưu.',
+        ? zh.errors.unresolvedItems
+        : zh.errors.hostUnavailable,
       file
     );
   }
@@ -582,12 +592,12 @@ export async function loadKeySet(): Promise<KeySetData> {
     const items = recs
       .map(itemFromRecord)
       .filter((x): x is KeySetItem => !!x)
-      .filter((it) => !it.watchlist_id || it.watchlist_id === DEFAULT_WATCHLIST_ID);
+      .filter((it) => !it.watchlist_id || isDefaultWatchlist(it.watchlist_id));
 
     let settings = settingsFromRecord(undefined);
     if (WATCHLIST_SETTINGS_TABLE_ID) {
       const wls = await listRecords(await tableById(bitable, WATCHLIST_SETTINGS_TABLE_ID));
-      const hit = wls.find((r) => asString(recField(r, S.watchlist_id)) === DEFAULT_WATCHLIST_ID) || wls[0];
+      const hit = wls.find((r) => isDefaultWatchlist(asString(recField(r, S.watchlist_id)))) || wls[0];
       settings = settingsFromRecord(hit);
     }
 
@@ -607,7 +617,7 @@ export async function loadKeySet(): Promise<KeySetData> {
     return { mode: 'bitable', items, settings, owners, memberSource };
   } catch (e) {
     const file = await loadDemoWatchlist();
-    return demoData(`Không đọc được bộ key: ${errMessage(e)}`, file);
+    return demoData(zh.errors.readKeyset(errMessage(e)), file);
   }
 }
 
@@ -634,9 +644,9 @@ export async function saveDiff(
   diff: KeySetDiff,
   settings: SettingsDraft
 ): Promise<{ added: number; updated: number; settings: boolean; ownerWarning?: string }> {
-  if (data.mode !== 'bitable') throw new Error('DEMO mode — không thể lưu.');
+  if (data.mode !== 'bitable') throw new Error(zh.errors.demoCannotSave);
   const bitable = await tryBitable();
-  if (!bitable || !WATCHLIST_TABLE_ID) throw new Error('Base không khả dụng — không thể lưu.');
+  if (!bitable || !WATCHLIST_TABLE_ID) throw new Error(zh.errors.baseUnavailableSave);
   const table = await tableById(bitable, WATCHLIST_TABLE_ID);
   const now = isoIct();
   const wl = data.settings.watchlist_id || DEFAULT_WATCHLIST_ID;
@@ -679,7 +689,7 @@ export async function saveDiff(
         return { recordId, fields: rest };
       });
       await writeBatches(table, addsNoOwner, setsNoOwner);
-      ownerWarning = 'Đã lưu pair nhưng không ghi được owner (id không thuộc app này).';
+      ownerWarning = zh.errors.ownerNotWritten;
     } else {
       throw e;
     }
@@ -691,6 +701,7 @@ export async function saveDiff(
       enabled: settings.schedOn,
       days: settings.schedDays,
       time: settings.schedTime.trim(),
+      tz: settings.schedTz,
     };
     const fields: Record<string, IOpenCellValue> = {
       [S.watchlist_id]: wl,
@@ -700,6 +711,7 @@ export async function saveDiff(
       [S.schedule_enabled]: settings.schedOn,
       [S.schedule_days]: formatDays(settings.schedDays),
       [S.schedule_time]: settings.schedTime.trim(),
+      [S.schedule_tz]: scheduleTzDisplayValue(settings.schedTz),
       [S.schedule_note]: scheduleNoteText(sched),
     };
     if (S.updated_at) fields[S.updated_at] = now;

@@ -41,6 +41,11 @@ describe("scanSerpPage (60-tile layout)", () => {
     document.body.innerHTML = `<form action="/errors/validateCaptcha"></form>`;
     expect(scanSerpPage().kind).toBe("blocked");
   });
+
+  it("does not immediately block the I am human + Continue shopping interstitial", () => {
+    document.body.innerHTML = `<p>Sorry, we just need to make sure you're not a robot.</p><label><input type="checkbox" /> I am human</label><button>Continue shopping</button>`;
+    expect(scanSerpPage().kind).toBe("human_continue");
+  });
 });
 
 describe("accumulatePage", () => {

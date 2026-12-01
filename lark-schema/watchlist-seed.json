@@ -1,6 +1,6 @@
 {
-  "watchlist_id": "default",
-  "name": "Default",
+  "watchlist_id": "默认",
+  "name": "默认监控组",
   "marketplace": "amazon.com",
   "zip": "10001",
   "top_n": 190,
@@ -8,5 +8,6 @@
   "schedule_enabled": false,
   "schedule_days": "",
   "schedule_time": "",
-  "schedule_note": "Chưa bật lịch tự động"
+  "schedule_note": "未开启定时采集",
+  "schedule_tz": "美西时间"
 }

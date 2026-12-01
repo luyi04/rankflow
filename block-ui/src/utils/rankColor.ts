@@ -4,6 +4,9 @@
  * Display only — never invents ranks.
  */
 
+import { zh } from '../i18n/zh-CN';
+import { isNotFoundStatus, isUnverifiedStatus } from './status';
+
 export interface RankStyle {
   background: string;
   color: string;
@@ -44,17 +47,14 @@ export function rankStyle(
   organic_rank: number | null,
   status: string
 ): RankStyle {
-  const st = (status || '').toLowerCase();
-  if (st.startsWith('unverified')) {
-    return {
-      ...LIGHT_RED,
-      label: organic_rank != null ? String(organic_rank) : 'uv',
-    };
+  // Unverified results must never be styled as a numeric rank.
+  if (isUnverifiedStatus(status)) {
+    return { ...LIGHT_RED, label: '?' };
   }
 
   if (
     organic_rank == null ||
-    st === 'not_found' ||
+    isNotFoundStatus(status) ||
     !Number.isFinite(organic_rank)
   ) {
     return GRAY;
@@ -78,6 +78,6 @@ export const LEGEND: { swatch: string; text: string }[] = [
   { swatch: DARK_GREEN.background, text: '#1–10' },
   { swatch: GREEN.background, text: '#11–50' },
   { swatch: YELLOW.background, text: '#51–190' },
-  { swatch: GRAY.background, text: 'ngoài / null / not_found' },
-  { swatch: LIGHT_RED.background, text: 'unverified_*' },
+  { swatch: GRAY.background, text: zh.legend.out },
+  { swatch: LIGHT_RED.background, text: zh.legend.unverified },
 ];

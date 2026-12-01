@@ -47,6 +47,7 @@ export type SerpLayout = {
 export type SerpScan =
   | { kind: "ok"; items: SerpTile[]; hasNext: boolean; layout: SerpLayout }
   | { kind: "blocked"; message: string }
+  | { kind: "human_continue"; message: string }
   | { kind: "parser_error"; message: string };
 
 /**
@@ -68,8 +69,16 @@ export function scanSerpPage(): SerpScan {
   const doc = document;
   const clean = (value: string | null | undefined) => (value ?? "").replace(/\s+/g, " ").trim();
   const bodyText = doc.body ? ((doc.body as HTMLElement).innerText ?? doc.body.textContent ?? "") : "";
-  const blocked = Boolean(doc.querySelector("#captchacharacters, form[action*='validateCaptcha']")) || /enter the characters you see below|sorry, we just need to make sure you're not a robot/i.test(bodyText);
-  if (blocked) return { kind: "blocked", message: "Amazon yêu cầu CAPTCHA hoặc xác minh robot." };
+  // Keep in sync with inspectAmazonChallenge in interstitial.ts (this function is injected alone).
+  const characterCaptcha = Boolean(doc.querySelector("#captchacharacters, form[action*='validateCaptcha']")) || /enter the characters you see below/i.test(bodyText);
+  if (characterCaptcha) return { kind: "blocked", message: "Amazon yêu cầu CAPTCHA hoặc xác minh robot." };
+  const humanBox = Array.from(doc.querySelectorAll("input[type='checkbox'], [role='checkbox']")).some((node) => {
+    const label = [node.getAttribute("aria-label"), node.getAttribute("title"), (node as HTMLElement).closest("label")?.textContent, node.parentElement?.textContent, node.id && doc.querySelector(`label[for="${node.id}"]`)?.textContent].join(" ");
+    return /i\s*am\s*(a\s+)?human|i['’]m\s*(a\s+)?human/i.test(label);
+  });
+  const continueShopping = Array.from(doc.querySelectorAll("button, a, input[type='submit'], input[type='button'], [role='button'], .a-button, .a-button-text")).some((node) => /continue shopping/i.test(((node as HTMLInputElement).value || "") + " " + (node.getAttribute("aria-label") || "") + " " + (node.textContent || "")));
+  if (humanBox && continueShopping) return { kind: "human_continue", message: "Amazon I am human / Continue shopping interstitial." };
+  if (/sorry, we just need to make sure you're not a robot/i.test(bodyText)) return { kind: "blocked", message: "Amazon yêu cầu CAPTCHA hoặc xác minh robot." };
 
   const ASIN = /^[A-Z0-9]{10}$/;
   const mains = Array.from(doc.querySelectorAll<HTMLElement>(".s-main-slot"));

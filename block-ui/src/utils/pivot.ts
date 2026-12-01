@@ -1,4 +1,5 @@
 import type { FilterState, RankSnapshot } from '../types';
+import { isRankedStatus } from './status';
 
 export interface PivotCell {
   organic_rank: number | null;
@@ -134,7 +135,7 @@ export function buildPivot(
     const has =
       r.organic_rank != null &&
       Number.isFinite(r.organic_rank) &&
-      r.status !== 'not_found';
+      isRankedStatus(r.status);
     if (has) pairHasRank.set(pairKey, true);
     else if (!pairHasRank.has(pairKey)) pairHasRank.set(pairKey, false);
 

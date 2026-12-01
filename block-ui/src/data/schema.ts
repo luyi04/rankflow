@@ -17,6 +17,7 @@ import {
   SNAPSHOT_FIELDS,
   SNAPSHOT_OWNER_FIELD,
   TABLE_NAMES,
+  TABLE_NAME_ALIASES,
   WATCHLIST_FIELDS,
   WATCHLIST_SETTINGS_FIELDS,
   setTableIds,
@@ -24,7 +25,7 @@ import {
 
 /** Optional snapshot columns (matched by name when present). */
 export const SNAPSHOT_OPTIONAL_FIELDS: { group: string; owner: string } = {
-  group: 'group',
+  group: '分组',
   owner: SNAPSHOT_OWNER_FIELD,
 };
 
@@ -45,18 +46,21 @@ function remap(fields: Record<string, string>, metas: IFieldMeta[]): void {
 export async function resolveSchema(bitable: BitableHost): Promise<void> {
   const metas = await bitable.base.getTableMetaList();
   const byName = new Map(metas.map((t) => [t.name, t.id]));
-  const id = (name: string): string => {
-    const found = byName.get(name);
-    if (!found) throw new Error(`Base table "${name}" not found`);
-    return found;
+  const id = (key: keyof typeof TABLE_NAMES): string => {
+    for (const name of TABLE_NAME_ALIASES[key]) {
+      const found = byName.get(name);
+      if (found) return found;
+    }
+    throw new Error(`未找到数据表「${TABLE_NAMES[key]}」`);
   };
+  const memberId = TABLE_NAME_ALIASES.member.map((n) => byName.get(n)).find(Boolean) || '';
   setTableIds({
-    snapshot: id(TABLE_NAMES.snapshot),
-    watchlist_item: id(TABLE_NAMES.watchlist_item),
-    watchlist: id(TABLE_NAMES.watchlist),
-    crawl_run: id(TABLE_NAMES.crawl_run),
-    run_request: id(TABLE_NAMES.run_request),
-    member: byName.get(TABLE_NAMES.member) || '',
+    snapshot: id('snapshot'),
+    watchlist_item: id('watchlist_item'),
+    watchlist: id('watchlist'),
+    crawl_run: id('crawl_run'),
+    run_request: id('run_request'),
+    member: memberId,
   });
 
   const fieldList = async (tableId: string): Promise<IFieldMeta[]> => {

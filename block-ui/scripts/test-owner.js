@@ -22,13 +22,13 @@ const A = 'B0AAAAAAAA', B = 'B0BBBBBBBB';
 let n = 0;
 const test = (name, fn) => { fn(); n += 1; console.log(`  ✓ ${name}`); };
 
-test('formatSaveError maps permission / B4 to a clear Vietnamese hint', () => {
+test('formatSaveError maps permission / B4 to a clear Chinese hint', () => {
   const vi = ks.formatSaveError({ code: 10214997, message: 'RecordPermissionDeniedError' });
-  assert.match(vi, /Can edit/);
-  assert.match(vi, /chỉ có quyền xem|Share/i);
+  assert.match(vi, /可编辑/);
+  assert.match(vi, /查看权限|无法保存/);
   const b4 = ks.formatSaveError(new Error('Oops! Something went wrong. Please refresh the page and try again. (Error code:B4)'));
-  assert.match(b4, /Can edit|quyền/i);
-  assert.match(ks.formatSaveError(new Error('network boom')), /Lưu thất bại: network boom/);
+  assert.match(b4, /可编辑|权限/);
+  assert.match(ks.formatSaveError(new Error('network boom')), /保存失败：network boom/);
   assert.equal(typeof ks.checkWritePermission, 'function');
 });
 

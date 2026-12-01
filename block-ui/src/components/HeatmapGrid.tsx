@@ -1,3 +1,4 @@
+import { zh } from '../i18n/zh-CN';
 import React, { useMemo, useState } from 'react';
 import type { CellDetail, FilterState, RankSnapshot } from '../types';
 import {
@@ -18,7 +19,7 @@ interface Props {
   rows: RankSnapshot[];
   filters: FilterState;
   onCellClick: (detail: CellDetail) => void;
-  /** Jump to "Bộ key" page and scroll to the group holding this ASIN. */
+  /** Jump to the 监控词 page and scroll to the group holding this ASIN. */
   onEditAsin?: (asin: string) => void;
 }
 
@@ -38,7 +39,7 @@ export function HeatmapGrid({
   if (!pivot.asinGroups.length || !pivot.days.length) {
     return (
       <div className="empty">
-        Không có dữ liệu khớp filter (không invent rank).
+        {zh.heatmap.empty}
       </div>
     );
   }
@@ -108,14 +109,14 @@ export function HeatmapGrid({
                           <button
                             type="button"
                             className="asin-edit-btn"
-                            title="Sửa trong Bộ key"
+                            title={zh.heatmap.editInKeyset}
                             onClick={() => onEditAsin(group.asin)}
                           >
-                            ✎ Bộ key
+                            {zh.heatmap.openKeyset}
                           </button>
                         )}
                         {group.groups.length > 0 && (
-                          <span className="asin-group-name" title="Nhóm (watchlist_item.group)">
+                          <span className="asin-group-name" title={zh.heatmap.groupTitle}>
                             {group.groups.join(' · ')}
                           </span>
                         )}

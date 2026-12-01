@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import type { FilterState } from '../types';
 import { LEGEND } from '../utils/rankColor';
 import { amazonDpUrl } from '../utils/amazon';
+import { zh } from '../i18n/zh-CN';
 import { DateRangePicker } from './DateRangePicker';
 
 interface Props {
@@ -105,51 +106,51 @@ export function FilterBar({
         <input
           type="search"
           className="filter-input"
-          placeholder="ASIN contains…"
+          placeholder={zh.filter.asinContains}
           value={draft.asinContains}
           onChange={(e) =>
             setDraft((d) => ({ ...d, asinContains: e.target.value }))
           }
           onKeyDown={onSearchKeyDown}
-          aria-label="ASIN contains"
+          aria-label={zh.filter.asinContains}
         />
         <input
           type="search"
           className="filter-input"
-          placeholder="Keyword contains…"
+          placeholder={zh.filter.keywordContains}
           value={draft.keywordContains}
           onChange={(e) =>
             setDraft((d) => ({ ...d, keywordContains: e.target.value }))
           }
           onKeyDown={onSearchKeyDown}
-          aria-label="Keyword contains"
+          aria-label={zh.filter.keywordContains}
         />
         <input
           type="search"
           className="filter-input"
-          placeholder="Group / watchlist contains…"
+          placeholder={zh.filter.groupContains}
           value={draft.groupContains}
           onChange={(e) =>
             setDraft((d) => ({ ...d, groupContains: e.target.value }))
           }
           onKeyDown={onSearchKeyDown}
-          aria-label="Group / watchlist contains"
+          aria-label={zh.filter.groupContains}
         />
         {owners.length > 0 && (
           <select
             className="filter-input filter-owner"
             value={filters.ownerId}
             onChange={(e) => onChange({ ...filters, ownerId: e.target.value })}
-            aria-label="Owner"
-            title="Owner (cột owner)"
+            aria-label={zh.filter.ownerTitle}
+            title={zh.filter.ownerTitle}
           >
-            <option value="">Owner: tất cả</option>
+            <option value="">{zh.filter.ownerAll}</option>
             {owners.map((o) => (
               <option key={o.id} value={o.id}>
-                Owner: {o.label}
+                {zh.filter.ownerPrefix}{o.label}
               </option>
             ))}
-            <option value="-">Owner: (trống)</option>
+            <option value="-">{zh.filter.ownerEmpty}</option>
           </select>
         )}
         <button
@@ -157,11 +158,11 @@ export function FilterBar({
           className="btn-primary"
           onClick={applyContains}
         >
-          Lọc
+          {zh.filter.apply}
         </button>
         <span className="muted filter-enter-hint">Enter</span>
         <button type="button" className="btn-clear" onClick={clearContains}>
-          Xóa
+          {zh.filter.clear}
         </button>
       </div>
 
@@ -173,7 +174,7 @@ export function FilterBar({
             className={`chip ${filters.asins.length === 0 ? 'active' : ''}`}
             onClick={() => onChange({ ...filters, asins: [] })}
           >
-            Tất cả
+            {zh.filter.allAsins}
           </button>
           {visibleAsins.map((a) => (
             <button
@@ -198,13 +199,13 @@ export function FilterBar({
             </button>
           ))}
           {visibleAsins.length === 0 && (
-            <span className="muted">No ASIN match</span>
+            <span className="muted">{zh.filter.noAsinMatch}</span>
           )}
         </div>
       </div>
 
       <div className="filter-row filter-row-compact">
-        <label className="filter-label">Date range</label>
+        <label className="filter-label">{zh.filter.dateRange}</label>
         <DateRangePicker
           from={filters.dateFrom}
           to={filters.dateTo}
@@ -213,7 +214,7 @@ export function FilterBar({
           onApply={({ from, to }) => onChange({ ...filters, dateFrom: from, dateTo: to })}
         />
         {(minDay || maxDay) && (
-          <span className="muted date-bounds" title="Data snapshot_day bounds">
+          <span className="muted date-bounds" title={zh.filter.dataBounds}>
             data {minDay || '?'} → {maxDay || '?'}
           </span>
         )}
@@ -226,14 +227,11 @@ export function FilterBar({
               onChange({ ...filters, onlyRankedKw: e.target.checked })
             }
           />
-          <span>chỉ KW có rank</span>
+          <span>{zh.filter.onlyRanked}</span>
         </label>
 
         <span className="muted meta">
-          {rowCount} snapshot rows · source:{' '}
-          <strong className={mode === 'unavailable' ? 'demo-tag' : ''}>
-            {mode === 'unavailable' ? 'không kết nối' : 'bitable snapshot'}
-          </strong>
+          {zh.filter.rowsMeta(rowCount, mode === 'unavailable' ? zh.filter.sourceDemo : zh.filter.sourceLive)}
         </span>
       </div>
 

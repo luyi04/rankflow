@@ -22,24 +22,28 @@ import {
   DAY_LONG_VI,
   DAY_SHORT_VI,
   DAY_TOKENS,
+  clockWithEquivalent,
   formatNextRun,
   formatNextRunFull,
   nextRun,
   scheduleErrors,
   type DayToken,
 } from '../utils/schedule';
+import { parseScheduleTz, SCHEDULE_TZ_PACIFIC } from '../utils/time';
+import { requestLabel, requestLogical } from '../utils/status';
 import { formatIct } from '../data/runStatus';
 import { isActive, type RunRequest } from '../data/runRequest';
 import { DEFAULT_TOP_N, ORG_LABEL } from '../config';
+import { DEFAULT_GROUP_NAME, nextGroupName, zh } from '../i18n/zh-CN';
 import { OwnerPicker } from './OwnerPicker';
 
 interface Props {
   /** ASIN to scroll to (from Heatmap); nonce forces re-scroll on repeat clicks. */
   focus: { asin: string; nonce: number } | null;
   active: boolean;
-  /** called after a successful save (App reloads the status line → 'Lần tới'). */
+  /** called after a successful save (App reloads the status line → '下次采集'). */
   onSaved?: () => void;
-  /** v0.2.4 Chạy ngay — shared with status line */
+  /** v0.2.4 立即采集 — shared with status line */
   request?: RunRequest | null;
   onRunNow?: () => void;
   runNowBusy?: boolean;
@@ -58,6 +62,7 @@ function settingsFrom(data: KeySetData): SettingsDraft {
     schedOn: data.settings.schedule_enabled ?? false,
     schedDays: [...data.settings.schedule_days],
     schedTime: data.settings.schedule_time,
+    schedTz: parseScheduleTz(data.settings.schedule_tz),
   };
 }
 
@@ -93,6 +98,7 @@ export function KeySetPage({ focus, active, onSaved, request = null, onRunNow, r
     schedOn: false,
     schedDays: [],
     schedTime: '',
+    schedTz: SCHEDULE_TZ_PACIFIC,
   });
   const [confirm, setConfirm] = useState<KeySetDiff | null>(null);
   const [saving, setSaving] = useState(false);
@@ -108,7 +114,7 @@ export function KeySetPage({ focus, active, onSaved, request = null, onRunNow, r
       const d = await loadKeySet();
       setData(d);
       const g = groupsFromItems(d.items);
-      setGroups(g.groups.length ? g.groups : [{ uid: newUid(), name: 'Nhóm 1', asinText: '', kwText: '' }]);
+      setGroups(g.groups.length ? g.groups : [{ uid: newUid(), name: DEFAULT_GROUP_NAME, asinText: '', kwText: '' }]);
       setNotes(g.notes);
       setSettings(settingsFrom(d));
       if (d.mode === 'bitable') {
@@ -130,7 +136,7 @@ export function KeySetPage({ focus, active, onSaved, request = null, onRunNow, r
         setWriteBlockReason(null);
       }
     } catch (e) {
-      setToast({ kind: 'err', text: `Không tải được bộ key: ${e instanceof Error ? e.message : String(e)}` });
+      setToast({ kind: 'err', text: zh.keyset.loadFailed(e instanceof Error ? e.message : String(e)) });
     } finally {
       setLoading(false);
     }
@@ -147,21 +153,21 @@ export function KeySetPage({ focus, active, onSaved, request = null, onRunNow, r
   }, [toast]);
 
   const parsed = useMemo(() => groups.map(parseGroup), [groups]);
-  const ownerName = (id?: string) => (id ? data?.owners.find((o) => o.id === id)?.name ?? id : '(trống)');
+  const ownerName = (id?: string) => (id ? data?.owners.find((o) => o.id === id)?.name ?? id : zh.keyset.emptyOwner);
   const ownerFoot = data?.memberSource
     ? data.memberSource.error
-      ? `Danh sách thành viên: ${data.memberSource.error} — đang dùng owner hiện có.`
-      : `${data.memberSource.count} thành viên ${ORG_LABEL} · bảng member (backend đồng bộ hằng ngày)`
+      ? zh.keyset.memberError(data.memberSource.error)
+      : zh.keyset.memberOk(data.memberSource.count, ORG_LABEL)
     : undefined;
   const sErrs = useMemo(() => settingsErrors(settings), [settings]);
   const schedErrs = useMemo(
-    () => scheduleErrors({ enabled: settings.schedOn, days: settings.schedDays, time: settings.schedTime }),
-    [settings.schedOn, settings.schedDays, settings.schedTime]
+    () => scheduleErrors({ enabled: settings.schedOn, days: settings.schedDays, time: settings.schedTime, tz: settings.schedTz }),
+    [settings.schedOn, settings.schedDays, settings.schedTime, settings.schedTz]
   );
   const crawlErrs = sErrs.filter((e) => !schedErrs.includes(e));
   const schedNext = useMemo(
-    () => nextRun({ enabled: settings.schedOn, days: settings.schedDays, time: settings.schedTime.trim() }),
-    [settings.schedOn, settings.schedDays, settings.schedTime]
+    () => nextRun({ enabled: settings.schedOn, days: settings.schedDays, time: settings.schedTime.trim(), tz: settings.schedTz }),
+    [settings.schedOn, settings.schedDays, settings.schedTime, settings.schedTz]
   );
   const toggleDay = (d: DayToken) =>
     setSettings((s) => ({
@@ -208,7 +214,7 @@ export function KeySetPage({ focus, active, onSaved, request = null, onRunNow, r
     if (!focus || !active || loading) return;
     const hit = parsed.find((p) => p.asins.includes(focus.asin));
     if (!hit) {
-      setToast({ kind: 'info', text: `${focus.asin} chưa có trong bộ key đang bật.` });
+      setToast({ kind: 'info', text: zh.keyset.asinMissing(focus.asin) });
       return;
     }
     const el = cardRefs.current.get(hit.uid);
@@ -226,7 +232,7 @@ export function KeySetPage({ focus, active, onSaved, request = null, onRunNow, r
     setGroups((gs) => gs.map((g) => (g.uid === uid ? { ...g, ...patch } : g)));
   const remove = (uid: string) => setGroups((gs) => gs.filter((g) => g.uid !== uid));
   const addGroup = () =>
-    setGroups((gs) => [...gs, { uid: newUid(), name: `Nhóm ${gs.length + 1}`, asinText: '', kwText: '' }]);
+    setGroups((gs) => [...gs, { uid: newUid(), name: nextGroupName(gs.length + 1), asinText: '', kwText: '' }]);
 
   const readOnly = data?.mode !== 'bitable';
 
@@ -238,7 +244,7 @@ export function KeySetPage({ focus, active, onSaved, request = null, onRunNow, r
     }
     const d = computeDiff(data, parsed, settings);
     if (!hasChanges(d)) {
-      setToast({ kind: 'info', text: 'Không có thay đổi so với Base.' });
+      setToast({ kind: 'info', text: zh.keyset.noChanges });
       return;
     }
     setConfirm(d);
@@ -250,7 +256,7 @@ export function KeySetPage({ focus, active, onSaved, request = null, onRunNow, r
     try {
       const r = await saveDiff(data, confirm, settings);
       setConfirm(null);
-      const base = `Đã lưu: +${r.added} mới · ${r.updated} cập nhật${r.settings ? ' · settings' : ''}. Áp dụng từ lần chạy kế tiếp.`;
+      const base = zh.keyset.saved(r.added, r.updated, !!r.settings);
       const msg = r.ownerWarning ? `${base} ⚠ ${r.ownerWarning}` : base;
       setToast({ kind: r.ownerWarning ? 'err' : 'ok', text: msg });
       try {
@@ -272,25 +278,25 @@ export function KeySetPage({ focus, active, onSaved, request = null, onRunNow, r
     }
   };
 
-  if (loading && !data) return <div className="loading">Đang tải bộ key…</div>;
+  if (loading && !data) return <div className="loading">{zh.keyset.loading}</div>;
 
   return (
     <div className="ks-page">
       {readOnly && (
         <div className="demo-banner" role="alert">
-          <strong>KHÔNG CÓ DỮ LIỆU LIVE</strong> — {data?.error} Nút <b>Lưu</b> bị tắt.
+          <strong>{zh.keyset.noLive}</strong> — {data?.error} {zh.keyset.saveDisabled}
         </div>
       )}
       {!readOnly && writeBlockReason && (
         <div className="demo-banner" role="alert">
-          <strong>Chỉ xem — không lưu được</strong> — {writeBlockReason}
+          <strong>{zh.keyset.viewOnly}</strong> — {writeBlockReason}
         </div>
       )}
       <div className="ks-head">
         <div>
-          <h2>Nhóm ASIN &amp; keyword</h2>
+          <h2>{zh.keyset.title}</h2>
           <p className="sub">
-            {counts.groups} nhóm · {counts.pairs} pairs · {counts.queries} query
+            {zh.keyset.counts(counts.groups, counts.pairs, counts.queries)}
             {data ? (
               <>
                 {' '}· watchlist <code>{data.settings.watchlist_id}</code>
@@ -300,9 +306,9 @@ export function KeySetPage({ focus, active, onSaved, request = null, onRunNow, r
           </p>
         </div>
         <div className="header-actions">
-          {dirty && <span className="ks-dirty">● Có thay đổi chưa lưu</span>}
+          {dirty && <span className="ks-dirty">{zh.keyset.dirty}</span>}
           <button type="button" onClick={() => void reload()} disabled={loading || saving}>
-            Tải lại
+            {zh.keyset.reload}
           </button>
         </div>
       </div>
@@ -315,14 +321,24 @@ export function KeySetPage({ focus, active, onSaved, request = null, onRunNow, r
 
       <section className={`ks-card ks-sched${settings.schedOn ? '' : ' off'}`} role="group" aria-labelledby="ks-sched-title">
         <div className="ks-sched-head">
-          <h3 id="ks-sched-title">Lịch chạy</h3>
-          <span className="ks-sched-tz" title="schedule_time lưu theo giờ Asia/Bangkok (ICT, UTC+7), không phụ thuộc múi giờ máy bạn">
-            Giờ Việt Nam (ICT, UTC+7)
-          </span>
-          {readOnly && <span className="ks-sched-ro">Base không khả dụng · chỉ xem</span>}
+          <h3 id="ks-sched-title">{zh.keyset.scheduleTitle}</h3>
+          <label className="ks-sched-tz" title={zh.keyset.tzTitle}>
+            <span className="ks-sched-tz-label">{zh.keyset.tzSelectLabel}</span>
+            <select
+              className="ks-tz-select"
+              value={settings.schedTz}
+              disabled={readOnly}
+              aria-label={zh.keyset.tzSelectLabel}
+              onChange={(e) => setSettings((s) => ({ ...s, schedTz: parseScheduleTz(e.target.value) }))}
+            >
+              <option value={SCHEDULE_TZ_PACIFIC}>{zh.keyset.tzPacific}</option>
+              <option value="Asia/Shanghai">{zh.keyset.tzShanghai}</option>
+            </select>
+          </label>
+          {readOnly && <span className="ks-sched-ro">{zh.keyset.baseReadOnly}</span>}
         </div>
         <div className="ks-sched-row">
-          <label className="ks-switch" title="schedule_enabled — box tự chạy theo lịch">
+          <label className="ks-switch" title={zh.keyset.scheduleTitle}>
             <input
               type="checkbox"
               role="switch"
@@ -334,9 +350,9 @@ export function KeySetPage({ focus, active, onSaved, request = null, onRunNow, r
             <span className="ks-switch-track" aria-hidden>
               <span className="ks-switch-thumb" />
             </span>
-            <span className="ks-switch-label">{settings.schedOn ? 'Bật' : 'Tắt'}</span>
+            <span className="ks-switch-label">{settings.schedOn ? zh.keyset.schedOn : zh.keyset.schedOff}</span>
           </label>
-          <div className="ks-day-chips" role="group" aria-label="Ngày chạy" title="schedule_days">
+          <div className="ks-day-chips" role="group" aria-label={zh.keyset.daysLabel} title={zh.keyset.daysLabel}>
             {DAY_TOKENS.map((d) => {
               const on = settings.schedDays.includes(d);
               return (
@@ -354,10 +370,10 @@ export function KeySetPage({ focus, active, onSaved, request = null, onRunNow, r
               );
             })}
           </div>
-          <label className="ks-field" title="schedule_time — HH:MM 24h, giờ Việt Nam (ICT, UTC+7)">
-            Giờ
+          <label className="ks-field" title={zh.keyset.timeTitle}>
+            {zh.keyset.timeLabel}
             <input
-              className={`filter-input ks-time${schedErrs.some((e) => e.startsWith('Giờ')) ? ' invalid' : ''}`}
+              className={`filter-input ks-time${schedErrs.some((e) => e.startsWith('定时时间')) ? ' invalid' : ''}`}
               value={settings.schedTime}
               placeholder="HH:MM"
               inputMode="numeric"
@@ -378,11 +394,16 @@ export function KeySetPage({ focus, active, onSaved, request = null, onRunNow, r
             {schedErrs.length ? (
               <span className="ks-err-inline">{schedErrs.join(' ')}</span>
             ) : settings.schedOn && schedNext ? (
-              <span title={formatNextRunFull(schedNext)}>
-                Lần tới: <b>{formatNextRun(schedNext)}</b>
+              <span title={formatNextRunFull(schedNext, settings.schedTz)}>
+                {zh.keyset.nextRun}：<b>{formatNextRun(schedNext, settings.schedTz)}</b>
               </span>
             ) : (
-              'Tắt lịch: box không tự chạy.'
+              <>
+                {zh.keyset.scheduleOffHelp}
+                {settings.schedTime.trim() ? (
+                  <span className="ks-sched-equiv"> {clockWithEquivalent(settings.schedTime.trim(), settings.schedTz)}</span>
+                ) : null}
+              </>
             )}
           </span>
         </div>
@@ -394,34 +415,27 @@ export function KeySetPage({ focus, active, onSaved, request = null, onRunNow, r
             disabled={!bitableMode || readOnly || runNowBusy || isActive(request) || !onRunNow}
             title={
               !bitableMode || readOnly
-                ? 'Base không khả dụng — không gửi yêu cầu'
+                ? zh.keyset.baseUnavailableNoRequest
                 : isActive(request)
-                  ? 'Đã có yêu cầu đang chờ / đang chạy'
-                  : 'Ghi pending vào Base run_request; backend nhận yêu cầu (WAKE_CONTRACT.md)'
+                  ? zh.status.alreadyActive
+                  : zh.keyset.writePending
             }
           >
-            {runNowBusy ? 'Đang gửi…' : '▶ Chạy ngay'}
+            {runNowBusy ? zh.status.sending : zh.status.runNow}
           </button>
-          <span className="ks-runnow-status" title={request?.requestId || 'Chưa có yêu cầu'}>
+          <span className="ks-runnow-status" title={request?.requestId || zh.keyset.noRequest}>
             {(() => {
               const r = request;
-              if (!r) return <>Trạng thái yêu cầu: <b>idle</b></>;
-              const map: Record<string, string> = {
-                pending: 'pending',
-                claimed: 'pending',
-                running: 'running',
-                done: 'done',
-                failed: 'failed',
-                cancelled: 'cancelled',
-              };
-              const label = map[r.status] ?? r.status;
+              if (!r) return <>{zh.keyset.requestStatus}：<b>{zh.status.requestIdle}</b></>;
+              const logical = requestLogical(r.status);
+              const label = requestLabel(r.status);
               const when =
-                r.status === 'running'
+                logical === 'running'
                   ? r.startedAt ?? r.requestedAt
                   : r.finishedAt ?? r.startedAt ?? r.requestedAt;
               return (
                 <>
-                  Trạng thái yêu cầu: <b className={isActive(r) ? 'ks-rq-active' : r.status === 'failed' ? 'ks-rq-failed' : r.status === 'done' ? 'ks-rq-done' : undefined}>{label}</b>
+                  {zh.keyset.requestStatus}：<b className={isActive(r) ? 'ks-rq-active' : logical === 'failed' ? 'ks-rq-failed' : logical === 'done' ? 'ks-rq-done' : undefined}>{label}</b>
                   {' · '}
                   {formatIct(when)}
                   {r.requestId ? (
@@ -434,12 +448,10 @@ export function KeySetPage({ focus, active, onSaved, request = null, onRunNow, r
               );
             })()}
           </span>
-          {runNowError ? <span className="ks-err-inline">Lỗi: {runNowError}</span> : null}
+          {runNowError ? <span className="ks-err-inline">{zh.status.error(runNowError)}</span> : null}
         </div>
         <p className="ks-sched-help">
-          Box tự lấy bộ key + lịch từ Base <b>55 phút trước giờ chạy</b>, rồi chạy đúng giờ. Bấm <b>Lưu</b> để ghi lịch
-          (cùng nút Lưu bộ key). <b>Chạy ngay</b> ghi một dòng <code>pending</code> vào Base{' '}
-          <code>run_request</code> — backend nhận yêu cầu (không dùng poller 2 phút).
+          {zh.keyset.help}
         </p>
       </section>
 
@@ -460,7 +472,7 @@ export function KeySetPage({ focus, active, onSaved, request = null, onRunNow, r
                 <input
                   className="filter-input ks-name"
                   value={g.name}
-                  placeholder="Tên nhóm"
+                  placeholder={zh.keyset.groupName}
                   onChange={(e) => update(g.uid, { name: e.target.value })}
                   disabled={readOnly}
                 />
@@ -470,7 +482,7 @@ export function KeySetPage({ focus, active, onSaved, request = null, onRunNow, r
                 <button
                   type="button"
                   className="ks-remove"
-                  title="Xoá nhóm (các pair sẽ bị tắt khi Lưu)"
+                  title={zh.keyset.removeGroup}
                   onClick={() => remove(g.uid)}
                   disabled={readOnly}
                 >
@@ -478,7 +490,7 @@ export function KeySetPage({ focus, active, onSaved, request = null, onRunNow, r
                 </button>
               </div>
               <div className="ks-owner-row">
-                <span className="ks-col-label">Owner · nhận thông báo kết quả</span>
+                <span className="ks-col-label">{zh.keyset.ownerLabel}</span>
                 <OwnerPicker
                   value={g.ownerId ?? ''}
                   options={data?.owners ?? []}
@@ -489,7 +501,7 @@ export function KeySetPage({ focus, active, onSaved, request = null, onRunNow, r
               </div>
               <div className="ks-card-body">
                 <label className="ks-col ks-col-asin">
-                  <span className="ks-col-label">ASIN · mỗi dòng một ASIN</span>
+                  <span className="ks-col-label">{zh.keyset.asinLabel}</span>
                   <textarea
                     value={g.asinText}
                     spellCheck={false}
@@ -501,7 +513,7 @@ export function KeySetPage({ focus, active, onSaved, request = null, onRunNow, r
                   />
                 </label>
                 <label className="ks-col ks-col-kw">
-                  <span className="ks-col-label">Keywords · mỗi dòng một từ</span>
+                  <span className="ks-col-label">{zh.keyset.kwLabel}</span>
                   <textarea
                     value={g.kwText}
                     spellCheck={false}
@@ -520,8 +532,7 @@ export function KeySetPage({ focus, active, onSaved, request = null, onRunNow, r
                   ))}
                   {dups && (
                     <li className="warn">
-                      Trùng pair với nhóm phía trên (giữ nhóm đầu): {dups.slice(0, 5).join('; ')}
-                      {dups.length > 5 ? ` … +${dups.length - 5}` : ''}
+                      {zh.keyset.dupPairs(dups.slice(0, 5).join('; '), dups.length > 5 ? ` … +${dups.length - 5}` : '')}
                     </li>
                   )}
                 </ul>
@@ -530,7 +541,7 @@ export function KeySetPage({ focus, active, onSaved, request = null, onRunNow, r
           );
         })}
         <button type="button" className="ks-add" onClick={addGroup} disabled={readOnly}>
-          + Thêm nhóm
+          {zh.keyset.addGroup}
         </button>
       </div>
 
@@ -577,9 +588,9 @@ export function KeySetPage({ focus, active, onSaved, request = null, onRunNow, r
           {crawlErrs.length ? (
             <span className="ks-err-inline">{crawlErrs.join(' ')}</span>
           ) : readOnly ? (
-            'DEMO: không thể lưu.'
+            zh.keyset.demoCannotSave
           ) : (
-            'Lưu chỉ áp dụng cho lần chạy kế tiếp — không crawl ngay.'
+            zh.keyset.saveAppliesNext
           )}
         </span>
         <button
@@ -589,54 +600,53 @@ export function KeySetPage({ focus, active, onSaved, request = null, onRunNow, r
           disabled={readOnly || !canWrite || hasErrors || saving || loading}
           title={
             readOnly
-              ? 'DEMO mode — read-only'
+              ? zh.keyset.demoReadOnly
               : !canWrite
-                ? 'Base chỉ cho xem — cần Can edit'
+                ? zh.keyset.needCanEdit
                 : hasErrors
-                  ? 'Sửa lỗi trước khi lưu'
-                  : 'Lưu vào Base'
+                  ? zh.keyset.fixErrors
+                  : zh.keyset.saveToBase
           }
         >
-          {saving ? 'Đang lưu…' : 'Lưu'}
+          {saving ? zh.keyset.saving : zh.keyset.save}
         </button>
       </div>
 
       {confirm && (
         <div className="ks-modal-backdrop" role="dialog" aria-modal="true">
           <div className="ks-modal">
-            <h3>Xác nhận lưu bộ key</h3>
+            <h3>{zh.keyset.confirmTitle}</h3>
             <div className="ks-diff-counts">
-              <span className="c-add">+{confirm.added.length} thêm mới</span>
-              <span className="c-re">↺ {confirm.reenabled.length} bật lại</span>
-              <span className="c-off">− {confirm.disabled.length} tắt</span>
-              <span className="c-grp">✎ {confirm.regrouped.length} đổi nhóm</span>
-              {confirm.reowned.length > 0 && <span className="c-grp">👤 {confirm.reowned.length} đổi owner</span>}
-              <span className="muted">= {confirm.unchanged} giữ nguyên</span>
+              <span className="c-add">{zh.keyset.addCount(confirm.added.length)}</span>
+              <span className="c-re">{zh.keyset.reenableCount(confirm.reenabled.length)}</span>
+              <span className="c-off">{zh.keyset.disableCount(confirm.disabled.length)}</span>
+              <span className="c-grp">{zh.keyset.regroupCount(confirm.regrouped.length)}</span>
+              {confirm.reowned.length > 0 && <span className="c-grp">{zh.keyset.reownCount(confirm.reowned.length)}</span>}
+              <span className="muted">{zh.keyset.unchanged(confirm.unchanged)}</span>
             </div>
-            <PairList title="Thêm mới" rows={confirm.added} render={(p) => `→ ${p.group}`} />
-            <PairList title="Bật lại" rows={confirm.reenabled} render={(p) => `→ ${p.group}`} />
-            <PairList title="Tắt (enabled=false, không xoá)" rows={confirm.disabled} />
-            <PairList title="Đổi nhóm" rows={confirm.regrouped} render={(p) => `${p.fromGroup} → ${p.group}`} />
-            <PairList title="Đổi owner" rows={confirm.reowned} render={(p) => `${p.fromOwner} → ${ownerName(p.ownerId)}`} />
+            <PairList title={zh.keyset.added} rows={confirm.added} render={(p) => `→ ${p.group}`} />
+            <PairList title={zh.keyset.reenabled} rows={confirm.reenabled} render={(p) => `→ ${p.group}`} />
+            <PairList title={zh.keyset.disabled} rows={confirm.disabled} />
+            <PairList title={zh.keyset.regrouped} rows={confirm.regrouped} render={(p) => `${p.fromGroup} → ${p.group}`} />
+            <PairList title={zh.keyset.reowned} rows={confirm.reowned} render={(p) => `${p.fromOwner} → ${ownerName(p.ownerId)}`} />
             {confirm.settings.length > 0 && (
               <div className="ks-diff-settings">
-                <b>Settings:</b>{' '}
+                <b>{zh.keyset.settings}</b>{' '}
                 {confirm.settings.map((s) => `${s.field}: ${s.from} → ${s.to}`).join(' · ')}
               </div>
             )}
-            <p className="sub">Ghi vào Base (source=ui). Áp dụng cho lần chạy kế tiếp; không crawl ngay.</p>
+            <p className="sub">{zh.keyset.confirmHelp}</p>
             {confirm.settings.some((x) => x.kind === 'schedule') && (
               <p className="sub">
-                Lịch (giờ Việt Nam) ghi vào <code>watchlist</code>: schedule_enabled / schedule_days / schedule_time (+
-                schedule_note hiển thị). Box nhận lịch mới ở lần lấy dữ liệu kế tiếp (55 phút trước giờ chạy).
+                {zh.keyset.confirmSchedHelp}
               </p>
             )}
             <div className="ks-modal-actions">
               <button type="button" onClick={() => setConfirm(null)} disabled={saving}>
-                Huỷ
+                {zh.keyset.cancel}
               </button>
               <button type="button" className="btn-primary" onClick={() => void doSave()} disabled={saving}>
-                {saving ? 'Đang lưu…' : 'Xác nhận lưu'}
+                {saving ? zh.keyset.saving : zh.keyset.confirmSave}
               </button>
             </div>
           </div>

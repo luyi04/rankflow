@@ -40,24 +40,33 @@ LOG = logging.getLogger("rankflow")
 ROOT = Path(__file__).resolve().parent.parent
 # Base tables are resolved by NAME at runtime (override with RANKFLOW_TABLE_<KIND>=tbl... if you renamed one).
 TABLE_NAMES = {
-    "items": "watchlist_item",
-    "watchlists": "watchlist",
-    "snapshots": "snapshot",
-    "runs": "crawl_run",
-    "requests": "run_request",
+    "items": "监控词",
+    "watchlists": "监控组",
+    "snapshots": "每日快照",
+    "runs": "采集记录",
+    "requests": "运行请求",
+}
+# English names are still accepted so a Base that has not been renamed yet keeps working.
+TABLE_NAME_ALIASES = {
+    "items": ("监控词", "watchlist_item"),
+    "watchlists": ("监控组", "watchlist"),
+    "snapshots": ("每日快照", "snapshot"),
+    "runs": ("采集记录", "crawl_run"),
+    "requests": ("运行请求", "run_request"),
 }
 TABLES: dict[str, str] = {}  # kind -> table_id, filled by Lark.table_id()
 # Required columns per table, matched by field NAME (the Base column name equals the logical name; see `rankflow.py schema`).
 FIELDS = {
-    "items": {"asin": "asin", "keyword": "keyword", "watchlist_id": "watchlist_id", "group": "group", "enabled": "enabled", "updated_at": "updated_at", "source": "source"},
-    "watchlists": {"watchlist_id": "watchlist_id", "name": "name", "marketplace": "marketplace", "zip": "zip", "top_n": "top_n", "sponsored": "sponsored", "schedule_enabled": "schedule_enabled", "schedule_days": "schedule_days", "schedule_time": "schedule_time", "last_run_at": "last_run_at", "last_run_status": "last_run_status", "updated_at": "updated_at"},
-    "snapshots": {"price_cents": "price_cents", "marketplace": "marketplace", "snapshot_day": "snapshot_day", "image_url": "image_url", "run_id": "run_id", "zip": "zip", "status": "status", "organic_rank": "organic_rank", "position_on_page": "position_on_page", "asin": "asin", "keyword": "keyword"},
-    "runs": {"run_id": "run_id", "watchlist_id": "watchlist_id", "marketplace": "marketplace", "zip": "zip", "top_n": "top_n", "sponsored": "sponsored", "started_at": "started_at", "finished_at": "finished_at", "status": "status", "note": "note", "pairs_total": "pairs_total", "pairs_found": "pairs_found", "pairs_not_found": "pairs_not_found", "pairs_failed": "pairs_failed", "error": "error"},
-    "requests": {"request_id": "request_id", "watchlist_id": "watchlist_id", "requested_at": "requested_at", "status": "status", "run_id": "run_id", "result_status": "result_status", "note": "note", "started_at": "started_at", "finished_at": "finished_at"},
+    "items": {"asin": "ASIN", "keyword": "关键词", "watchlist_id": "监控组ID", "group": "分组", "enabled": "启用", "updated_at": "更新时间", "source": "来源"},
+    "watchlists": {"watchlist_id": "监控组ID", "name": "名称", "marketplace": "站点", "zip": "邮编", "top_n": "抓取深度", "sponsored": "包含广告", "schedule_enabled": "启用定时", "schedule_days": "定时星期", "schedule_time": "定时时间", "schedule_tz": "定时时区", "schedule_note": "定时说明", "last_pulled_at": "上次拉取", "last_run_at": "上次运行", "last_run_status": "上次状态", "updated_at": "更新时间"},
+    "snapshots": {"price_cents": "价格（美分）", "marketplace": "站点", "snapshot_day": "日期", "image_url": "图片", "run_id": "运行ID", "zip": "邮编", "status": "状态", "organic_rank": "自然排名", "position_on_page": "页内位置", "asin": "ASIN", "keyword": "关键词"},
+    "runs": {"run_id": "运行ID", "watchlist_id": "监控组ID", "marketplace": "站点", "zip": "邮编", "top_n": "抓取深度", "sponsored": "包含广告", "started_at": "开始时间", "finished_at": "结束时间", "status": "状态", "note": "备注", "pairs_total": "总词数", "pairs_found": "已找到", "pairs_not_found": "未找到", "pairs_failed": "失败", "error": "错误"},
+    "requests": {"request_id": "请求ID", "watchlist_id": "监控组ID", "requested_at": "请求时间", "status": "状态", "run_id": "运行ID", "result_status": "结果状态", "note": "备注", "started_at": "开始时间", "finished_at": "结束时间"},
 }
 # Optional Base columns, matched by field NAME. Written only if the column exists in Base (create once, see `rankflow.py lark-fields`).
 # items.owner is the input person field (Lark "User" = type 11); snapshot.owner / crawl_run.owners carry it to results
-OPTIONAL_FIELDS = {"snapshots": {"group": 1, "owner": 11}, "runs": {"groups": 1, "owners": 11}, "items": {"owner": 11}}  # name -> Lark field type (1 = text, 11 = user)
+OPTIONAL_FIELDS = {"snapshots": {"group": 1, "owner": 11}, "runs": {"groups": 1, "owners": 11}, "items": {"owner": 11}}  # logical name -> Lark field type (1 = text, 11 = user)
+OPTIONAL_FIELD_NAMES = {"snapshots": {"group": "分组", "owner": "负责人"}, "runs": {"groups": "分组列表", "owners": "负责人列表"}, "items": {"owner": "负责人"}}
 FIELD_PROPERTIES = {("snapshots", "owner"): {"multiple": False}, ("runs", "owners"): {"multiple": True}, ("items", "owner"): {"multiple": False}}
 USER_FIELD = 11
 OPEN_ID_RE = re.compile(r"^ou_[0-9a-f]{20,64}$")
@@ -67,6 +76,12 @@ DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 FINAL_REQUEST_STATUSES = {"done", "failed", "cancelled"}
 SNAPSHOT_WAIT_ATTEMPTS = 5  # a snapshot failing this often no longer holds back its run_request's final status
 RESULT_STATUSES = {"found", "not_found", "unverified_blocked", "unverified_parser_error"}
+# Default watchlist id shown in Base (监控组ID). "default" is accepted as a read-time alias.
+DEFAULT_WATCHLIST_ID = "默认"
+LEGACY_WATCHLIST_IDS = {"default", "Default"}
+# US Pacific is the schedule clock; RANKFLOW_TIMEZONE stays Asia/Shanghai for snapshot days / past-run display.
+DEFAULT_SCHEDULE_TZ = "America/Los_Angeles"
+DEFAULT_SCHEDULE_TZ_LABEL = "美西时间"
 MAX_ATTEMPTS = 3
 MAX_TOP_N = 1000
 DEFAULT_TOP_N = int(os.getenv("DEPTH", "190") or 190)  # organic results scanned per keyword (stop early when every target ASIN is found)
@@ -75,7 +90,7 @@ DEFAULT_TOP_N = int(os.getenv("DEPTH", "190") or 190)  # organic results scanned
 NO_GROUP = "__none__"
 DEFAULT_ZIP = os.getenv("ZIP", "10001") or "10001"
 DEFAULT_MARKETPLACE = os.getenv("MARKETPLACE", "amazon.com") or "amazon.com"
-NO_GROUP_LABEL = "(no group)"
+NO_GROUP_LABEL = "（未分组）"
 
 
 # ---------------------------------------------------------------------------
@@ -117,7 +132,7 @@ def iso_in(seconds: float) -> str:
 
 
 def tz() -> ZoneInfo:
-    return ZoneInfo(os.getenv("RANKFLOW_TIMEZONE", "Asia/Bangkok"))
+    return ZoneInfo(os.getenv("RANKFLOW_TIMEZONE", "Asia/Shanghai"))
 
 
 def local_day() -> str:
@@ -143,7 +158,196 @@ def cell(value):
 
 
 def default_watchlist() -> str:
-    return os.getenv("RANKFLOW_DEFAULT_WATCHLIST", "default")
+    return canonical_watchlist(os.getenv("RANKFLOW_DEFAULT_WATCHLIST", DEFAULT_WATCHLIST_ID))
+
+
+def canonical_watchlist(watchlist_id: str | None) -> str:
+    """Map the legacy English id `default` to 默认; other ids are left unchanged."""
+    value = str(watchlist_id or "").strip()
+    if not value or value in LEGACY_WATCHLIST_IDS or value.lower() == "default":
+        return DEFAULT_WATCHLIST_ID
+    return value
+
+
+def is_default_watchlist(watchlist_id: str | None) -> bool:
+    value = str(watchlist_id or "").strip()
+    return (not value) or canonical_watchlist(value) == DEFAULT_WATCHLIST_ID
+
+
+def watchlist_aliases(watchlist_id: str | None) -> tuple[str, ...]:
+    """Ids that should resolve to the same watchlist during/after the default→默认 migration."""
+    raw = str(watchlist_id or "").strip()
+    if is_default_watchlist(raw):
+        return tuple(dict.fromkeys([DEFAULT_WATCHLIST_ID, "default", "Default", raw or DEFAULT_WATCHLIST_ID]))
+    return (raw,)
+
+
+# --- User-visible status tokens (Base + block-ui). Engine logic uses the English/logical form. ---
+SNAPSHOT_STATUS_TO_LOGICAL = {
+    "found": "found", "ranked": "found", "已排名": "found",
+    "not_found": "not_found", "未找到": "not_found",
+    "unverified_blocked": "unverified_blocked", "未验证（拦截）": "unverified_blocked",
+    "unverified_parser_error": "unverified_parser_error", "未验证（解析失败）": "unverified_parser_error",
+}
+SNAPSHOT_STATUS_TO_DISPLAY = {
+    "found": "已排名", "ranked": "已排名", "已排名": "已排名",
+    "not_found": "未找到", "未找到": "未找到",
+    "unverified_blocked": "未验证（拦截）", "未验证（拦截）": "未验证（拦截）",
+    "unverified_parser_error": "未验证（解析失败）", "未验证（解析失败）": "未验证（解析失败）",
+}
+RUN_STATUS_TO_LOGICAL = {
+    "queued": "queued", "排队中": "queued",
+    "pending": "pending", "等待中": "pending",
+    "running": "running", "采集中": "running",
+    "success": "success", "成功": "success", "ok": "success",
+    "partial": "partial", "部分成功": "partial",
+    "failed": "failed", "失败": "failed",
+    "cancelled": "cancelled", "已取消": "cancelled",
+    "idle": "idle", "空闲": "idle",
+}
+RUN_STATUS_TO_DISPLAY = {
+    "queued": "排队中", "排队中": "排队中",
+    "pending": "等待中", "等待中": "等待中",
+    "running": "采集中", "采集中": "采集中",
+    "success": "成功", "成功": "成功", "ok": "成功",
+    "partial": "部分成功", "部分成功": "部分成功",
+    "failed": "失败", "失败": "失败",
+    "cancelled": "已取消", "已取消": "已取消",
+    "idle": "空闲", "空闲": "空闲",
+}
+REQUEST_STATUS_TO_LOGICAL = {
+    "pending": "pending", "等待中": "pending",
+    "claimed": "claimed", "已领取": "claimed",
+    "running": "running", "采集中": "running",
+    "done": "done", "已完成": "done",
+    "failed": "failed", "失败": "failed",
+    "cancelled": "cancelled", "已取消": "cancelled",
+}
+REQUEST_STATUS_TO_DISPLAY = {
+    "pending": "等待中", "等待中": "等待中",
+    "claimed": "已领取", "已领取": "已领取",
+    "running": "采集中", "采集中": "采集中",
+    "done": "已完成", "已完成": "已完成",
+    "failed": "失败", "失败": "失败",
+    "cancelled": "已取消", "已取消": "已取消",
+}
+SCHEDULE_TZ_TO_IANA = {
+    "America/Los_Angeles": "America/Los_Angeles",
+    "US/Pacific": "America/Los_Angeles",
+    "Pacific": "America/Los_Angeles",
+    "PT": "America/Los_Angeles",
+    "PST": "America/Los_Angeles",
+    "PDT": "America/Los_Angeles",
+    "美西时间": "America/Los_Angeles",
+    "Asia/Shanghai": "Asia/Shanghai",
+    "Asia/Chongqing": "Asia/Shanghai",
+    "上海时间": "Asia/Shanghai",
+}
+SCHEDULE_TZ_TO_DISPLAY = {
+    "America/Los_Angeles": "美西时间",
+    "US/Pacific": "美西时间",
+    "Pacific": "美西时间",
+    "PT": "美西时间",
+    "PST": "美西时间",
+    "PDT": "美西时间",
+    "美西时间": "美西时间",
+    "Asia/Shanghai": "上海时间",
+    "Asia/Chongqing": "上海时间",
+    "上海时间": "上海时间",
+}
+
+
+def snapshot_logical(status) -> str:
+    value = str(status or "").strip()
+    return SNAPSHOT_STATUS_TO_LOGICAL.get(value, value)
+
+
+def snapshot_display(status) -> str:
+    value = str(status or "").strip()
+    return SNAPSHOT_STATUS_TO_DISPLAY.get(value, value)
+
+
+def is_ranked_status(status) -> bool:
+    return snapshot_logical(status) == "found"
+
+
+def run_logical(status) -> str:
+    value = str(status or "").strip()
+    return RUN_STATUS_TO_LOGICAL.get(value, value)
+
+
+def run_display(status) -> str:
+    value = str(status or "").strip()
+    return RUN_STATUS_TO_DISPLAY.get(value, value)
+
+
+def request_logical(status) -> str:
+    value = str(status or "").strip()
+    return REQUEST_STATUS_TO_LOGICAL.get(value, value)
+
+
+def request_display(status) -> str:
+    value = str(status or "").strip()
+    return REQUEST_STATUS_TO_DISPLAY.get(value, value)
+
+
+def is_final_request_status(status) -> bool:
+    return request_logical(status) in FINAL_REQUEST_STATUSES
+
+
+def schedule_tz_iana(value) -> str:
+    raw = str(value or "").strip()
+    if raw in SCHEDULE_TZ_TO_IANA:
+        return SCHEDULE_TZ_TO_IANA[raw]
+    fallback = os.getenv("RANKFLOW_SCHEDULE_TIMEZONE", DEFAULT_SCHEDULE_TZ)
+    return SCHEDULE_TZ_TO_IANA.get(fallback, DEFAULT_SCHEDULE_TZ)
+
+
+def schedule_tz_display(value) -> str:
+    iana = schedule_tz_iana(value)
+    return "上海时间" if iana == "Asia/Shanghai" else DEFAULT_SCHEDULE_TZ_LABEL
+
+
+def schedule_tzinfo(row=None):
+    raw = None
+    if isinstance(row, dict):
+        raw = row.get("schedule_tz")
+    elif row is not None:
+        raw = row
+    return ZoneInfo(schedule_tz_iana(raw))
+
+
+def count_snapshot_logical(rows) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for row in rows:
+        key = snapshot_logical(row["status"] if not isinstance(row, str) else row)
+        counts[key] = counts.get(key, 0) + (row["n"] if not isinstance(row, str) and "n" in row.keys() else 1)
+    return counts
+
+
+def display_payload(kind: str, payload: dict) -> dict:
+    """Translate user-visible tokens to Simplified Chinese just before a Base write."""
+    out = dict(payload)
+    wid = out.get("watchlist_id")
+    if isinstance(wid, str) and wid.strip() and is_default_watchlist(wid):
+        out["watchlist_id"] = DEFAULT_WATCHLIST_ID
+    if kind == "snapshots" and "status" in out and out["status"] is not None:
+        out["status"] = snapshot_display(out["status"])
+    if kind == "runs" and "status" in out and out["status"] is not None:
+        out["status"] = run_display(out["status"])
+    if kind == "requests":
+        if out.get("status") is not None:
+            out["status"] = request_display(out["status"])
+        if out.get("result_status"):
+            # result_status carries the crawl_run outcome (success/partial/failed/cancelled)
+            out["result_status"] = run_display(out["result_status"])
+    if kind in ("watchlists", "watchlist_settings") and out.get("last_run_status"):
+        out["last_run_status"] = run_display(out["last_run_status"])
+    if kind in ("watchlists", "watchlist_settings") and out.get("schedule_tz"):
+        out["schedule_tz"] = schedule_tz_display(out["schedule_tz"])
+    if kind in ("watchlists", "watchlist_settings") and is_default_watchlist(out.get("watchlist_id")) and out.get("name") in (None, "", "Default", "default"):
+        out["name"] = "默认监控组"
+    return out
 
 
 def norm_keyword(value) -> str:
@@ -409,20 +613,29 @@ class Store:
         (LOG.warning if level != "info" else LOG.info)("[%s] %s %s", kind, run_id or "", message)
 
     def put_outbox(self, kind: str, key: str, payload: dict) -> None:
+        payload = display_payload(kind, payload)
+        if kind in ("watchlists", "watchlist_settings") and is_default_watchlist(key):
+            key = DEFAULT_WATCHLIST_ID
         self.db.execute("INSERT INTO outbox(kind,key,payload,next_at) VALUES(?,?,?,?) ON CONFLICT(kind,key) DO UPDATE SET payload=excluded.payload,next_at=excluded.next_at,attempts=0", (kind, key, json_text(payload), now_iso()))
 
     # -- watchlists / groups -------------------------------------------------
     def get_watchlist(self, watchlist_id: str) -> dict:
+        aliases = watchlist_aliases(watchlist_id)
         with self.lock:
-            row = self.db.execute("SELECT * FROM watchlists WHERE watchlist_id=?", (watchlist_id,)).fetchone()
+            row = self.db.execute(
+                f"SELECT * FROM watchlists WHERE watchlist_id IN ({','.join('?' * len(aliases))})",
+                aliases,
+            ).fetchone()
         if row:
-            return {"watchlist_id": watchlist_id, "name": row["name"], "zip": row["zip"], "top_n": row["top_n"], "sponsored": bool(row["sponsored"])}
-        return {"watchlist_id": watchlist_id, "name": watchlist_id, "zip": DEFAULT_ZIP, "top_n": DEFAULT_TOP_N, "sponsored": False}
+            return {"watchlist_id": row["watchlist_id"], "name": row["name"], "zip": row["zip"], "top_n": row["top_n"], "sponsored": bool(row["sponsored"])}
+        wid = canonical_watchlist(watchlist_id)
+        return {"watchlist_id": wid, "name": "默认监控组" if is_default_watchlist(wid) else wid, "zip": DEFAULT_ZIP, "top_n": DEFAULT_TOP_N, "sponsored": False}
 
     def _ensure_watchlist(self, watchlist_id: str) -> None:
         self.db.execute("INSERT OR IGNORE INTO watchlists(watchlist_id,name,updated_at) VALUES(?,?,?)", (watchlist_id, watchlist_id, now_iso()))
 
     def set_watchlist(self, watchlist_id: str, zip_code: str | None = None, top_n: int | None = None, sponsored: bool | None = None, name: str | None = None) -> dict:
+        watchlist_id = canonical_watchlist(watchlist_id)
         if not watchlist_id or len(watchlist_id) > 100:
             raise ValueError("watchlist_id required")
         if zip_code is not None and not re.fullmatch(r"\d{5}", str(zip_code)):
@@ -497,7 +710,7 @@ class Store:
 
     def upsert_items(self, watchlist_id: str, entries: list[dict], source: str = "rankflow") -> dict:
         """Add / re-enable / regroup pairs. entries: [{asin, keyword, group?}] (group None = keep)."""
-        watchlist_id = (watchlist_id or default_watchlist()).strip()
+        watchlist_id = canonical_watchlist(watchlist_id or default_watchlist())
         clean: dict[str, dict] = {}
         for entry in entries:
             asin, keyword = norm_asin(entry.get("asin")), norm_keyword(entry.get("keyword"))
@@ -545,7 +758,7 @@ class Store:
 
     def disable_items(self, watchlist_id: str, group: str | None = None, asin: str | None = None, keywords: list[str] | None = None, pairs: list[dict] | None = None, everything: bool = False, source: str = "rankflow") -> int:
         """Soft delete (enabled=false), matching the block UI rule 'never hard-delete'."""
-        watchlist_id = (watchlist_id or default_watchlist()).strip()
+        watchlist_id = canonical_watchlist(watchlist_id or default_watchlist())
         where, args = ["watchlist_id=?", "enabled=1"], [watchlist_id]
         group = group_filter(group)  # NO_GROUP -> '' (ungrouped pairs)
         if group is not None:
@@ -575,7 +788,7 @@ class Store:
         return len(rows)
 
     def replace_group(self, watchlist_id: str, group: str, entries: list[dict], source: str = "rankflow") -> dict:
-        watchlist_id = (watchlist_id or default_watchlist()).strip()
+        watchlist_id = canonical_watchlist(watchlist_id or default_watchlist())
         group = clean_group(group)
         entries = [{**e, "group": group} for e in entries]
         with self.tx():
@@ -634,7 +847,8 @@ class Store:
         return out
 
     def enabled_pairs(self, watchlist_id: str, group: str | None = None) -> list[dict]:
-        sql, args = "SELECT asin,keyword,grp,owner_id,owner_name FROM items WHERE watchlist_id=? AND enabled=1", [watchlist_id]
+        aliases = watchlist_aliases(watchlist_id)
+        sql, args = f"SELECT asin,keyword,grp,owner_id,owner_name FROM items WHERE watchlist_id IN ({','.join('?' * len(aliases))}) AND enabled=1", list(aliases)
         if group is not None:
             sql += " AND grp=?"
             args.append(group)
@@ -653,9 +867,11 @@ class Store:
             pending_items = {r[0] for r in self.db.execute("SELECT key FROM outbox WHERE kind='items'")}
             pending_wl = {r[0] for r in self.db.execute("SELECT key FROM outbox WHERE kind='watchlist_settings'")}
             for record_id, w in watchlists:
-                wid = str(w.get("watchlist_id") or "").strip()
+                wid = canonical_watchlist(str(w.get("watchlist_id") or "").strip()) if str(w.get("watchlist_id") or "").strip() else ""
                 if not wid:
                     continue
+                if is_default_watchlist(wid) and str(w.get("name") or "").strip() in ("", "Default", "default"):
+                    w = {**w, "name": "默认监控组"}
                 self._ensure_watchlist(wid)
                 self.db.execute("UPDATE watchlists SET base_record_id=? WHERE watchlist_id=?", (record_id, wid))
                 if wid in pending_wl:
@@ -667,7 +883,8 @@ class Store:
                 stats["watchlists"] += 1
             seen: dict[str, tuple[str, bool]] = {}
             for record_id, it in items:
-                wid, asin, keyword = str(it.get("watchlist_id") or "").strip(), norm_asin(it.get("asin")), norm_keyword(it.get("keyword"))
+                raw_wid = str(it.get("watchlist_id") or "").strip()
+                wid, asin, keyword = (canonical_watchlist(raw_wid) if raw_wid else ""), norm_asin(it.get("asin")), norm_keyword(it.get("keyword"))
                 if not wid or not ASIN_RE.fullmatch(asin) or not keyword:
                     continue
                 key = item_key(wid, asin, keyword)
@@ -696,6 +913,7 @@ class Store:
 
     # -- runs ------------------------------------------------------------------
     def enqueue(self, source_key: str, watchlist_id: str, pairs: list[dict], settings: dict, source_record_id: str | None = None, scope: str | None = None) -> str:
+        watchlist_id = canonical_watchlist(watchlist_id)
         if not watchlist_id or not pairs or len(pairs) > 5000:
             raise ValueError("watchlist_id and 1..5000 pairs required")
         grouped: dict[str, dict] = {}
@@ -745,7 +963,8 @@ class Store:
                 continue
             scope = "*" if grp is None else f"group:{shown}"
             with self.tx():
-                active = self.db.execute("SELECT id FROM runs WHERE watchlist_id=? AND COALESCE(scope,'*')=? AND status IN ('queued','running') ORDER BY created_at DESC LIMIT 1", (wid, scope)).fetchone()
+                wid = canonical_watchlist(wid)
+                active = self.db.execute("SELECT id FROM runs WHERE watchlist_id IN ({}) AND COALESCE(scope,'*')=? AND status IN ('queued','running','排队中','采集中') ORDER BY created_at DESC LIMIT 1".format(",".join("?" * len(watchlist_aliases(wid)))), (*watchlist_aliases(wid), scope)).fetchone()
                 if active:
                     out.append({"watchlist_id": wid, "group": shown, "run_id": active["id"], "existing": True})
                     continue
@@ -770,7 +989,7 @@ class Store:
 
     # -- per-keyword job core (shared by legacy and 2J paths) ------------------
     def _write_snapshot(self, job, settings: dict, day: str, item: dict) -> None:
-        status = item["status"]
+        status = snapshot_logical(item["status"])
         found = status == "found"
         rank = item.get("organic_rank") if found else None
         page = item.get("page_number") if found else None
@@ -816,7 +1035,7 @@ class Store:
         if received != expected or len(rows) != len(expected):
             raise ValueError("result must contain exactly one row per target ASIN")
         for item in rows:
-            status = str(item.get("status") or "unverified_parser_error")
+            status = snapshot_logical(item.get("status") or "unverified_parser_error")
             if status not in RESULT_STATUSES:
                 raise ValueError("invalid result status")
             item["status"] = status
@@ -836,10 +1055,10 @@ class Store:
         run = self.db.execute("SELECT * FROM runs WHERE id=?", (run_id,)).fetchone()
         if run["status"] in ("cancelled",) and not force_status:
             return
-        counts = {r["status"]: r["n"] for r in self.db.execute("SELECT status,COUNT(*) n FROM snapshots WHERE run_id=? GROUP BY status", (run_id,))}
+        counts = count_snapshot_logical(self.db.execute("SELECT status,COUNT(*) n FROM snapshots WHERE run_id=? GROUP BY status", (run_id,)))
         failed_jobs = sum(j["status"] in ("failed", "cancelled") for j in jobs)
         if force_status:
-            status = force_status
+            status = run_logical(force_status)
         else:
             status = "failed" if failed_jobs == len(jobs) else ("partial" if failed_jobs or counts.get("unverified_blocked", 0) or counts.get("unverified_parser_error", 0) else "success")
         errors = sorted({j["error"] for j in jobs if j["error"] and j["status"] != "done"})
@@ -957,7 +1176,7 @@ class Store:
         rank = as_int(row.get("organicRank", row.get("organic_rank")))
         page = as_int(row.get("pageNumber", row.get("page_number")))
         pos = as_int(row.get("positionOnPage", row.get("position_on_page")))
-        if raw in ("ranked", "found"):
+        if snapshot_logical(raw) == "found" or raw in ("ranked", "found"):
             status = "found" if rank and rank >= 1 else "unverified_parser_error"
             if status == "found" and rank > top_n:
                 status = "not_found"  # outside the requested depth
@@ -1009,7 +1228,7 @@ class Store:
                 self.db.execute("UPDATE runs SET error=? WHERE id=?", (error[:500], run["id"]))
             message = f"{outcome}" + (f" error={error[:200]}" if error else "") + (f" warnings={len(warnings)}: " + " | ".join(warnings)[:400] if warnings else "")
             self.event("fail" if error else "result", message, run["id"], "warning" if error or warnings else "info")
-            status = self.db.execute("SELECT status FROM runs WHERE id=?", (run["id"],)).fetchone()["status"]
+            status = run_logical(self.db.execute("SELECT status FROM runs WHERE id=?", (run["id"],)).fetchone()["status"])
             return {"ok": True, "run_id": run["id"], "run_status": status, **outcome}
 
     # -- watchdog -------------------------------------------------------------------
@@ -1059,9 +1278,9 @@ class Store:
     def worker_status(self) -> dict:
         with self.lock:
             last = self.db.execute("SELECT id,watchlist_id,status,created_at,finished_at,error FROM runs WHERE finished_at IS NOT NULL ORDER BY finished_at DESC, rowid DESC LIMIT 1").fetchone()
-            counts = {r["status"]: r["n"] for r in self.db.execute("SELECT status,COUNT(*) n FROM snapshots WHERE run_id=? GROUP BY status", (last["id"],))} if last else {}
+            counts = count_snapshot_logical(self.db.execute("SELECT status,COUNT(*) n FROM snapshots WHERE run_id=? GROUP BY status", (last["id"],))) if last else {}
             return {"ok": True, "server_time": now_iso(), "live_enabled": os.getenv("RANKFLOW_LIVE_ENABLED", "0") == "1",
-                    "queued_runs": self.db.execute("SELECT COUNT(*) FROM runs WHERE status IN ('queued','running')").fetchone()[0],
+                    "queued_runs": self.db.execute("SELECT COUNT(*) FROM runs WHERE status IN ('queued','running','排队中','采集中')").fetchone()[0],
                     "active_leases": [dict(r) for r in self.db.execute("SELECT run_id,worker_id,claimed_at,heartbeat_at,progress FROM leases WHERE state='active'")],
                     "last_run": {**dict(last), "counts": counts} if last else None,
                     "pairs_enabled": self.db.execute("SELECT COUNT(*) FROM items WHERE enabled=1").fetchone()[0],
@@ -1105,6 +1324,7 @@ class Lark:
                 TABLES[kind] = override
             else:
                 wanted = TABLE_NAMES[kind]
+                aliases = TABLE_NAME_ALIASES.get(kind, (wanted,))
                 by_name, page_token = {}, ""
                 while True:
                     query = "?page_size=100" + ("&page_token=" + urllib.parse.quote(page_token) if page_token else "")
@@ -1113,9 +1333,10 @@ class Lark:
                     page_token = data.get("page_token") or ""
                     if not data.get("has_more") or not page_token:
                         break
-                if wanted not in by_name:
+                table_id = next((by_name[name] for name in aliases if name in by_name), None)
+                if not table_id:
                     raise RuntimeError(f"Base table {wanted!r} not found (run `rankflow.py schema --create`)")
-                TABLES[kind] = by_name[wanted]
+                TABLES[kind] = table_id
         return TABLES[kind]
 
     def path(self, kind: str) -> str:
@@ -1127,17 +1348,30 @@ class Lark:
             by_id = {f["field_id"]: f["field_name"] for f in result.get("items", [])}
             by_name = set(by_id.values())
             self.types[kind] = {f["field_name"]: f.get("type") for f in result.get("items", [])}
-            self.names[kind] = {
-                logical: logical if logical in by_name else by_id[field_id]
-                for logical, field_id in FIELDS[kind].items()
-                if logical in by_name or field_id in by_id
-            }
+
+            def resolve(logical: str, base_name: str) -> str | None:
+                if base_name in by_name:
+                    return base_name
+                if logical in by_name:
+                    return logical
+                if base_name in by_id:
+                    return by_id[base_name]
+                if logical in by_id:
+                    return by_id[logical]
+                return None
+
+            self.names[kind] = {}
+            for logical, base_name in FIELDS[kind].items():
+                found = resolve(logical, base_name)
+                if found:
+                    self.names[kind][logical] = found
             missing = set(FIELDS[kind]) - set(self.names[kind])
             if missing:
                 raise RuntimeError(f"Missing Lark fields in {kind}: {sorted(missing)}")
-            for name in OPTIONAL_FIELDS.get(kind, {}):
-                if name in by_name:
-                    self.names[kind][name] = name
+            for logical, base_name in OPTIONAL_FIELD_NAMES.get(kind, {}).items():
+                found = resolve(logical, base_name)
+                if found:
+                    self.names[kind][logical] = found
         return self.names[kind]
 
     def missing_optional(self) -> dict[str, list[str]]:
@@ -1161,7 +1395,9 @@ class Lark:
         return out
 
     def create_field(self, kind: str, name: str, field_type: int = 1) -> None:
-        body = {"field_name": name, "type": field_type}
+        """`name` is the logical field key (e.g. owner); the Base column is created under the Chinese display name."""
+        base_name = OPTIONAL_FIELD_NAMES.get(kind, {}).get(name) or FIELDS.get(kind, {}).get(name) or name
+        body = {"field_name": base_name, "type": field_type}
         if (kind, name) in FIELD_PROPERTIES:
             body["property"] = FIELD_PROPERTIES[(kind, name)]
         self.call("POST", self.path(kind) + "/fields", body)
@@ -1205,6 +1441,7 @@ class Lark:
         return value
 
     def write(self, kind: str, payload: dict, record_id: str | None = None) -> str:
+        payload = display_payload(kind, payload)
         names = self.fields(kind)
         fields = {names[key]: self.encode(kind, names[key], value) for key, value in payload.items() if key in names and value is not None}
         path = self.path(kind) + "/records" + ("/" + record_id if record_id else "")
@@ -1217,11 +1454,31 @@ class Lark:
 # ---------------------------------------------------------------------------
 # Org members (Lark contact) -> local cache + Base table `member` (source of the block's owner picker)
 # ---------------------------------------------------------------------------
-MEMBER_TABLE = "member"
-# Name + avatar only (by design): no email in Base/block; a legacy `email` column is deleted.
-MEMBER_FIELDS = [("name", 1, None), ("open_id", 1, None), ("person", USER_FIELD, {"multiple": False}), ("en_name", 1, None),
-                 ("avatar_url", 15, None), ("departments", 1, None), ("active", 7, None), ("updated_at", 1, None)]
+MEMBER_TABLE = "成员"
+MEMBER_TABLE_ALIASES = ("成员", "member")
+# (logical, Base display name, type, property)
+MEMBER_FIELD_SPECS = [
+    ("name", "名称", 1, None), ("open_id", "open_id", 1, None), ("person", "人员", USER_FIELD, {"multiple": False}),
+    ("en_name", "英文名", 1, None), ("avatar_url", "头像", 15, None), ("departments", "部门", 1, None),
+    ("active", "在职", 7, None), ("updated_at", "更新时间", 1, None),
+]
+MEMBER_LOGICAL = {logical: base for logical, base, _, _ in MEMBER_FIELD_SPECS}
+MEMBER_NAME_ALIASES = {
+    "name": ("名称", "name"), "open_id": ("open_id",), "person": ("人员", "person"), "en_name": ("英文名", "en_name"),
+    "avatar_url": ("头像", "avatar_url"), "departments": ("部门", "departments"), "active": ("在职", "active"),
+    "updated_at": ("更新时间", "updated_at"),
+}
+# SCHEMA / table-create still iterate (base_name, type, property)
+MEMBER_FIELDS = [(base, typ, prop) for _, base, typ, prop in MEMBER_FIELD_SPECS]
 MEMBER_DROP_FIELDS = ("email",)
+
+
+def member_field_names(present: set[str] | None = None) -> dict[str, str]:
+    """logical -> actual Base field name (Chinese preferred; English accepted on an un-renamed table)."""
+    out = {}
+    for logical, aliases in MEMBER_NAME_ALIASES.items():
+        out[logical] = next((a for a in aliases if present is None or a in present), aliases[0])
+    return out
 CONTACT_IDS = "user_id_type=open_id&department_id_type=open_department_id"
 
 
@@ -1372,14 +1629,14 @@ def merge_member_sources(app_members: list[dict], user_members: list[dict]) -> t
 
 
 def ensure_member_table(lark: "Lark") -> tuple[str, list[str]]:
-    """Create Base table `member` (and any missing column) idempotently; returns (table_id, created)."""
+    """Create Base table `成员` (and any missing column) idempotently; returns (table_id, created)."""
     base = f"/bitable/v1/apps/{lark.base}/tables"
     tables = [t for page in _contact_pages(lark, base) for t in page.get("items") or []]
-    hit = next((t for t in tables if t.get("name") == MEMBER_TABLE), None)
+    hit = next((t for t in tables if t.get("name") in MEMBER_TABLE_ALIASES), None)
     if not hit:
-        body = {"table": {"name": MEMBER_TABLE, "default_view_name": "Grid", "fields": [{"field_name": n, "type": t, **({"property": p} if p else {})} for n, t, p in MEMBER_FIELDS]}}
+        body = {"table": {"name": MEMBER_TABLE, "default_view_name": "Grid", "fields": [{"field_name": n, "type": typ, **({"property": p} if p else {})} for n, typ, p in MEMBER_FIELDS]}}
         table_id = lark.call("POST", base, body)["table_id"]
-        return table_id, ["table"] + [n for n, _, _ in MEMBER_FIELDS]
+        return table_id, ["table"] + [logical for logical, _, _, _ in MEMBER_FIELD_SPECS]
     table_id = hit["table_id"]
     metas = lark.call("GET", f"{base}/{table_id}/fields?page_size=500").get("items") or []
     present = {f["field_name"] for f in metas}
@@ -1388,10 +1645,13 @@ def ensure_member_table(lark: "Lark") -> tuple[str, list[str]]:
         if f["field_name"] in MEMBER_DROP_FIELDS and f.get("field_id"):
             lark.call("DELETE", f"{base}/{table_id}/fields/{f['field_id']}")
             created.append("-" + f["field_name"])
-    for name, ftype, prop in MEMBER_FIELDS:
-        if name not in present:
-            lark.call("POST", f"{base}/{table_id}/fields", {"field_name": name, "type": ftype, **({"property": prop} if prop else {})})
-            created.append(name)
+            present.discard(f["field_name"])
+    for logical, base_name, ftype, prop in MEMBER_FIELD_SPECS:
+        aliases = MEMBER_NAME_ALIASES[logical]
+        if not any(a in present for a in aliases):
+            lark.call("POST", f"{base}/{table_id}/fields", {"field_name": base_name, "type": ftype, **({"property": prop} if prop else {})})
+            created.append(logical)
+            present.add(base_name)
     return table_id, created
 
 
@@ -1399,6 +1659,15 @@ def _member_cells(m: dict) -> dict:
     return {"name": m["name"], "open_id": m["open_id"], "person": [{"id": m["open_id"]}], "en_name": m.get("en_name") or None,
             "avatar_url": {"text": m["avatar_url"], "link": m["avatar_url"]} if m.get("avatar_url") else None,
             "departments": ", ".join(m.get("departments") or []) or None, "active": bool(m.get("active", True))}
+
+
+def _logical_member_raw(raw: dict, names: dict[str, str]) -> dict:
+    inv = {base: logical for logical, base in names.items()}
+    return {inv.get(k, k): v for k, v in raw.items()}
+
+
+def _base_member_fields(logical_fields: dict, names: dict[str, str]) -> dict:
+    return {names[k]: v for k, v in logical_fields.items() if k in names}
 
 
 def _member_differs(raw: dict, want: dict) -> bool:
@@ -1422,28 +1691,32 @@ def _member_differs(raw: dict, want: dict) -> bool:
 def sync_members_to_base(lark: "Lark", members: list[dict], deactivate_missing: bool = True) -> dict:
     table_id, created = ensure_member_table(lark)
     path = f"/bitable/v1/apps/{lark.base}/tables/{table_id}/records"
+    metas = lark.call("GET", f"/bitable/v1/apps/{lark.base}/tables/{table_id}/fields?page_size=500").get("items") or []
+    names = member_field_names({f["field_name"] for f in metas})
     existing: dict[str, tuple[str, dict]] = {}
     for page in _contact_pages(lark, path):
         for r in page.get("items") or []:
-            oid = cell((r.get("fields") or {}).get("open_id"))
+            raw = r.get("fields") or {}
+            oid = cell(raw.get(names["open_id"], raw.get("open_id")))
             if oid and oid not in existing:
-                existing[oid] = (r["record_id"], r.get("fields") or {})
+                existing[oid] = (r["record_id"], _logical_member_raw(raw, names))
     creates, updates, now = [], [], local_iso()
     for m in members:
         want = _member_cells(m)
         if m["open_id"] not in existing:
-            creates.append({"fields": {k: v for k, v in want.items() if v is not None} | {"updated_at": now}})
+            payload = {k: v for k, v in want.items() if v is not None} | {"updated_at": now}
+            creates.append({"fields": _base_member_fields(payload, names)})
         else:
             rid, raw = existing[m["open_id"]]
             if _member_differs(raw, want):
                 fields = {k: v for k, v in want.items() if v is not None or raw.get(k) not in (None, "", [])}
-                updates.append({"record_id": rid, "fields": fields | {"updated_at": now}})
+                updates.append({"record_id": rid, "fields": _base_member_fields(fields | {"updated_at": now}, names)})
     seen = {m["open_id"] for m in members}
     deactivated = 0
     if members and deactivate_missing:  # never mass-deactivate on an empty/partial (failed) fetch
         for oid, (rid, raw) in existing.items():
             if oid not in seen and raw.get("active"):
-                updates.append({"record_id": rid, "fields": {"active": False, "updated_at": now}})
+                updates.append({"record_id": rid, "fields": _base_member_fields({"active": False, "updated_at": now}, names)})
                 deactivated += 1
     for i in range(0, len(creates), 500):
         lark.call("POST", path + "/batch_create", {"records": creates[i:i + 500]})
@@ -1498,13 +1771,14 @@ class Engine:
         items = self.lark.list_records("items")
         wl_rows = [(r["record_id"], self.lark.logical("watchlists", r)) for r in watchlists]
         self.store.mirror_from_base(wl_rows, [(r["record_id"], self.lark.logical("items", r)) for r in items])
-        local_now = datetime.now(tz())
         for _, row in wl_rows:
             wid = str(row.get("watchlist_id") or "").strip()
             if not wid:
                 continue
+            wid = canonical_watchlist(wid)
             days = {v.strip() for v in str(row.get("schedule_days") or "").split(",")}
             hhmm = str(row.get("schedule_time") or "")
+            local_now = datetime.now(schedule_tzinfo(row))
             try:
                 scheduled_at = local_now.replace(hour=int(hhmm[:2]), minute=int(hhmm[3:]), second=0, microsecond=0)
                 in_window = 0 <= (local_now - scheduled_at).total_seconds() <= env_int("RANKFLOW_SCHEDULE_GRACE_MINUTES", 30) * 60
@@ -1515,10 +1789,10 @@ class Engine:
                     self.store.enqueue(f"schedule:{wid}:{local_now.date()}:{hhmm}", wid, self.store.enabled_pairs(wid), self.store.get_watchlist(wid), scope="*")
                 except ValueError as e:
                     LOG.warning("Skipped schedule %s: %s", wid, e)
-        known = {str(row.get("watchlist_id") or "").strip() for _, row in wl_rows}
+        known = {canonical_watchlist(str(row.get("watchlist_id") or "").strip()) for _, row in wl_rows if str(row.get("watchlist_id") or "").strip()}
         for record in self.lark.list_records("requests"):
             req = self.lark.logical("requests", record)
-            if req.get("status") != "pending":
+            if request_logical(req.get("status")) != "pending":
                 continue
             try:
                 requested_at = datetime.fromisoformat(str(req.get("requested_at") or "").replace("Z", "+00:00"))
@@ -1528,7 +1802,7 @@ class Engine:
             except ValueError:
                 LOG.warning("Pending request %s has invalid requested_at", record["record_id"])
                 continue
-            wid = str(req.get("watchlist_id") or "").strip()
+            wid = canonical_watchlist(str(req.get("watchlist_id") or "").strip()) if str(req.get("watchlist_id") or "").strip() else ""
             if wid not in known:
                 LOG.warning("Pending request %s has no watchlist", record["record_id"])
                 continue
@@ -1539,7 +1813,7 @@ class Engine:
 
     def _watchlist_map(self, remote_maps: dict) -> dict:
         if "watchlists" not in remote_maps:
-            remote_maps["watchlists"] = {str(self.lark.logical("watchlists", r).get("watchlist_id")): r["record_id"] for r in self.lark.list_records("watchlists")}
+            remote_maps["watchlists"] = {canonical_watchlist(str(self.lark.logical("watchlists", r).get("watchlist_id") or "")): r["record_id"] for r in self.lark.list_records("watchlists") if str(self.lark.logical("watchlists", r).get("watchlist_id") or "").strip()}
         return remote_maps["watchlists"]
 
     def sync(self, limit: int = 30) -> None:
@@ -1554,7 +1828,7 @@ class Engine:
         remote_maps: dict[str, dict[str, str]] = {}
         for row in pending:
             kind, key, payload = row["kind"], row["key"], json.loads(row["payload"])
-            if kind == "requests" and payload.get("status") in FINAL_REQUEST_STATUSES and payload.get("run_id"):
+            if kind == "requests" and is_final_request_status(payload.get("status")) and payload.get("run_id"):
                 with self.store.lock:
                     waiting = self.store.db.execute("SELECT COUNT(*) FROM outbox WHERE kind='snapshots' AND key LIKE ? AND attempts<?", (payload["run_id"] + ":%", SNAPSHOT_WAIT_ATTEMPTS)).fetchone()[0]
                 if waiting:
@@ -1961,23 +2235,23 @@ def _f(name, ftype=1, prop=None):
 _INT = {"formatter": "0"}
 _opts = lambda *names: {"options": [{"name": n} for n in names]}
 SCHEMA = {
-    "watchlist": [_f("watchlist_id"), _f("name"), _f("marketplace"), _f("zip"), _f("top_n", 2, _INT), _f("sponsored", 7),
-                  _f("schedule_enabled", 7), _f("schedule_days"), _f("schedule_time"), _f("schedule_note"), _f("updated_at"),
-                  _f("last_pulled_at"), _f("last_run_at"), _f("last_run_status")],
-    "watchlist_item": [_f("asin"), _f("keyword"), _f("watchlist_id"), _f("group"), _f("enabled", 7), _f("updated_at"), _f("source"),
-                       _f("owner", USER_FIELD, {"multiple": False})],
-    "snapshot": [_f("run_id"), _f("asin"), _f("keyword"), _f("snapshot_day"),
-                 _f("status", 3, _opts("ranked", "not_found", "unverified_blocked", "unverified_parser_error")),
-                 _f("organic_rank", 2, _INT), _f("position_on_page"), _f("image_url", 15), _f("price_cents", 2, _INT),
-                 _f("marketplace"), _f("zip"), _f("group"), _f("owner", USER_FIELD, {"multiple": False})],
-    "crawl_run": [_f("run_id"), _f("watchlist_id"), _f("marketplace"), _f("zip"), _f("top_n", 2, _INT), _f("sponsored", 7),
-                  _f("started_at"), _f("finished_at"), _f("status", 3, _opts("pending", "running", "success", "partial", "failed")),
-                  _f("note"), _f("pairs_total", 2, _INT), _f("pairs_found", 2, _INT), _f("pairs_not_found", 2, _INT),
-                  _f("pairs_failed", 2, _INT), _f("error"), _f("groups"), _f("owners", USER_FIELD, {"multiple": True})],
-    "run_request": [_f("request_id"), _f("watchlist_id"), _f("requested_by"), _f("requested_at"),
-                    _f("status", 3, _opts("pending", "claimed", "running", "done", "failed", "cancelled")),
-                    _f("run_id"), _f("result_status"), _f("note"), _f("started_at"), _f("finished_at"), _f("exit_code", 2, _INT)],
-    MEMBER_TABLE: [_f(n, t, p) for n, t, p in MEMBER_FIELDS],  # name + avatar only, never email
+    "监控组": [_f("监控组ID"), _f("名称"), _f("站点"), _f("邮编"), _f("抓取深度", 2, _INT), _f("包含广告", 7),
+                  _f("启用定时", 7), _f("定时星期"), _f("定时时间"), _f("定时时区", 3, _opts("美西时间", "上海时间")), _f("定时说明"), _f("更新时间"),
+                  _f("上次拉取"), _f("上次运行"), _f("上次状态")],
+    "监控词": [_f("ASIN"), _f("关键词"), _f("监控组ID"), _f("分组"), _f("启用", 7), _f("更新时间"), _f("来源"),
+                       _f("负责人", USER_FIELD, {"multiple": False})],
+    "每日快照": [_f("运行ID"), _f("ASIN"), _f("关键词"), _f("日期"),
+                 _f("状态", 3, _opts("已排名", "未找到", "未验证（拦截）", "未验证（解析失败）")),
+                 _f("自然排名", 2, _INT), _f("页内位置"), _f("图片", 15), _f("价格（美分）", 2, _INT),
+                 _f("站点"), _f("邮编"), _f("分组"), _f("负责人", USER_FIELD, {"multiple": False})],
+    "采集记录": [_f("运行ID"), _f("监控组ID"), _f("站点"), _f("邮编"), _f("抓取深度", 2, _INT), _f("包含广告", 7),
+                  _f("开始时间"), _f("结束时间"), _f("状态", 3, _opts("等待中", "采集中", "成功", "部分成功", "失败")),
+                  _f("备注"), _f("总词数", 2, _INT), _f("已找到", 2, _INT), _f("未找到", 2, _INT),
+                  _f("失败", 2, _INT), _f("错误"), _f("分组列表"), _f("负责人列表", USER_FIELD, {"multiple": True})],
+    "运行请求": [_f("请求ID"), _f("监控组ID"), _f("请求人"), _f("请求时间"),
+                    _f("状态", 3, _opts("等待中", "已领取", "采集中", "已完成", "失败", "已取消")),
+                    _f("运行ID"), _f("结果状态"), _f("备注"), _f("开始时间"), _f("结束时间"), _f("退出码", 2, _INT)],
+    MEMBER_TABLE: [_f(n, typ, p) for n, typ, p in MEMBER_FIELDS],  # name + avatar only, never email
 }
 
 
@@ -1986,7 +2260,7 @@ def schema_check() -> list[str]:
     errors = []
     for kind, table in TABLE_NAMES.items():
         names = {f["field_name"] for f in SCHEMA.get(table, [])}
-        need = set(FIELDS[kind]) | set(OPTIONAL_FIELDS.get(kind, {}))
+        need = set(FIELDS[kind].values()) | set(OPTIONAL_FIELD_NAMES.get(kind, {}).values())
         errors += [f"{table}.{n} missing from SCHEMA" for n in sorted(need - names)]
     return errors
 
@@ -2082,7 +2356,7 @@ def build_parser() -> argparse.ArgumentParser:
     for name, help_text in (("list", "list groups"), ("add", "add pairs (asins x keywords) to a group"), ("set", "replace a group's pairs"),
                             ("rm", "soft-delete pairs (enabled=false)"), ("import", "bulk import CSV/JSON (asin,keyword[,group][,owner])")):
         p = gsub.add_parser(name, help=help_text)
-        p.add_argument("--watchlist", default=None, help="default: $RANKFLOW_DEFAULT_WATCHLIST or default")
+        p.add_argument("--watchlist", default=None, help="default: $RANKFLOW_DEFAULT_WATCHLIST or 默认")
         if name == "list":
             p.add_argument("--all", action="store_true", help="include disabled pairs")
             p.add_argument("--json", action="store_true")

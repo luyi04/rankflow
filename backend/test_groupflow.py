@@ -141,7 +141,7 @@ class GroupFlowTests(unittest.TestCase):
         job = self.store.claim_run("w1")
         self.assertEqual(sorted(k for g in job["groups"] for k in g["keywords"]), ["ghost mug", "halloween mug"])
         self.store.complete_run(job["lease_token"], {"rows": [row("halloween mug", A2, 3, 1, 3, ""), row("ghost mug", A2)], "warnings": []})
-        self.assertIn("group:(no group)", self.outbox("runs")[run_id]["note"])
+        self.assertIn("group:（未分组）", self.outbox("runs")[run_id]["note"])
         # explicit '' means the same thing (API clients); worker endpoint path goes through the same run_now
         self.assertEqual(self.store.run_now("team", "")[0]["pairs"], 2)
 

@@ -2,21 +2,22 @@
   "_comment": "SAMPLE/PLACEHOLDER data for local DEMO mode only. Not a live Base watchlist.",
   "settings": {
     "recordId": "rec_wl_demo",
-    "watchlist_id": "default",
-    "name": "Demo (sample)",
+    "watchlist_id": "默认",
+    "name": "演示监控组",
     "marketplace": "amazon.com",
     "zip": "10001",
     "top_n": 190,
     "sponsored": false,
-    "schedule_note": "Tắt lịch",
+    "schedule_note": "未开启定时采集",
     "schedule_enabled": false,
     "schedule_days": ["Tue", "Wed", "Thu", "Fri"],
-    "schedule_time": "09:55"
+    "schedule_time": "09:55",
+    "schedule_tz": "美西时间"
   },
   "items": [
     {
       "recordId": "rec_item_demo_1",
-      "watchlist_id": "default",
+      "watchlist_id": "默认",
       "asin": "B0SAMPLE01",
       "keyword": "sample ceramic mug",
       "enabled": true,
@@ -25,7 +26,7 @@
     },
     {
       "recordId": "rec_item_demo_2",
-      "watchlist_id": "default",
+      "watchlist_id": "默认",
       "asin": "B0SAMPLE01",
       "keyword": "sample coffee cup",
       "enabled": true,
@@ -34,7 +35,7 @@
     },
     {
       "recordId": "rec_item_demo_3",
-      "watchlist_id": "default",
+      "watchlist_id": "默认",
       "asin": "B0SAMPLE02",
       "keyword": "sample porch decor",
       "enabled": true,

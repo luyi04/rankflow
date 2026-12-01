@@ -4,12 +4,13 @@ import { FilterBar } from './components/FilterBar';
 import { HeatmapGrid } from './components/HeatmapGrid';
 import { KeySetPage } from './components/KeySetPage';
 import { RunStatusLine } from './components/RunStatusLine';
-import { BASE_URL, BLOCK_TYPE_ID, SNAPSHOT_TABLE_ID } from './config';
+import { BASE_URL } from './config';
 import { loadSnapshots, showDetailToast } from './data/loadSnapshots';
 import { loadRunStatus, type RunStatus } from './data/runStatus';
 import { createRunRequest, isActive, loadLatestRequest, type RunRequest } from './data/runRequest';
 import type { CellDetail, FilterState, LoadResult, ThemeMode } from './types';
 import { nextDateRange, ownerOptions } from './utils/pivot';
+import { zh } from './i18n/zh-CN';
 import './styles/app.css';
 
 const THEME_KEY = 'rank-track-theme';
@@ -58,7 +59,7 @@ export default function App(): React.ReactElement {
   const [filters, setFilters] = useState<FilterState>(initialFilters);
   const [detail, setDetail] = useState<CellDetail | null>(null);
   const [theme, setTheme] = useState<ThemeMode>(readStoredTheme);
-  // '#keyset' opens the Bộ key page directly (handy for local demo/screenshots)
+  // '#keyset' opens the 监控词 page directly (handy for local demo/screenshots)
   const initialPage: Page =
     typeof window !== 'undefined' && window.location.hash === '#keyset' ? 'keyset' : 'heatmap';
   const [page, setPage] = useState<Page>(initialPage);
@@ -197,7 +198,7 @@ export default function App(): React.ReactElement {
       <header className="header">
         <div className="header-left">
           <div className="title-row">
-            <h1>Rank Track</h1>
+            <h1>{zh.app.title}</h1>
             <nav className="tabs" role="tablist">
               <button
                 type="button"
@@ -206,7 +207,7 @@ export default function App(): React.ReactElement {
                 className={page === 'heatmap' ? 'tab active' : 'tab'}
                 onClick={() => setPage('heatmap')}
               >
-                Heatmap
+                {zh.app.tabHeatmap}
               </button>
               <button
                 type="button"
@@ -215,27 +216,23 @@ export default function App(): React.ReactElement {
                 className={page === 'keyset' ? 'tab active' : 'tab'}
                 onClick={() => openKeySet()}
               >
-                Bộ key
+                {zh.app.tabKeyset}
               </button>
             </nav>
           </div>
-          <p className="sub">
-            Table View Extension · snapshot{' '}
-            <code>{SNAPSHOT_TABLE_ID}</code> · BlockTypeID{' '}
-            <code>{BLOCK_TYPE_ID}</code>
-          </p>
+          <p className="sub">{zh.app.subtitle}</p>
         </div>
         <div className="header-actions">
           <button
             type="button"
             className="theme-toggle"
             onClick={toggleTheme}
-            title="Toggle light / dark"
+            title={zh.app.themeToggle}
           >
-            {theme === 'dark' ? '☀ Light' : '☾ Dark'}
+            {theme === 'dark' ? `☀ ${zh.app.themeLight}` : `☾ ${zh.app.themeDark}`}
           </button>
           <a href={BASE_URL} target="_blank" rel="noreferrer">
-            Open Base
+            {zh.app.openBase}
           </a>
           {page === 'heatmap' && (
             <button
@@ -246,7 +243,7 @@ export default function App(): React.ReactElement {
               }}
               disabled={loading}
             >
-              Refresh
+              {zh.app.refresh}
             </button>
           )}
         </div>
@@ -265,12 +262,12 @@ export default function App(): React.ReactElement {
       <div className="page" hidden={page !== 'heatmap'}>
       {data?.mode === 'unavailable' && (
         <div className="demo-banner" role="alert">
-          <strong>KHÔNG CÓ DỮ LIỆU LIVE</strong> — {data.error}{' '}
-          <a href={BASE_URL} target="_blank" rel="noreferrer">Mở Base đúng</a>
+          <strong>{zh.app.noLive}</strong> — {data.error}{' '}
+          <a href={BASE_URL} target="_blank" rel="noreferrer">{zh.app.openCorrectBase}</a>
         </div>
       )}
 
-      {loading && <div className="loading">Loading snapshot…</div>}
+      {loading && <div className="loading">{zh.app.loadingSnapshot}</div>}
 
       {!loading && data?.mode === 'bitable' && (
         <>

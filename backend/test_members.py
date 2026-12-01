@@ -5,13 +5,19 @@ import unittest
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from backend.rankflow import (Engine, Lark, Store, UserSourceError, fetch_members, fetch_members_as_user, merge_member_sources,
+from backend.rankflow import (MEMBER_LOGICAL, Engine, Lark, Store, UserSourceError, fetch_members, fetch_members_as_user, merge_member_sources,
                               sync_members_to_base)
 import backend.rankflow as _rf
 _rf.TABLES.update({k: "tblTest" + k for k in _rf.TABLE_NAMES})  # offline: skip by-name table lookup
 
 logging.getLogger("rankflow").setLevel(logging.CRITICAL)
 OU = ["ou_" + str(i) * 32 for i in range(1, 6)]
+
+
+def mf(fields, logical):
+    """Read a Base member cell by logical name (Chinese or English column)."""
+    return fields.get(MEMBER_LOGICAL[logical], fields.get(logical))
+
 
 
 def user(oid, name, dept, email=None, resigned=False):
@@ -103,12 +109,12 @@ class MemberSyncTests(unittest.TestCase):
         self.assertEqual((first["created"], first["updated"]), (5, 0))
         self.assertIn("person", first["created_columns"])
         table = lark.tables["tblMember000001"]
-        self.assertEqual(table["props"]["person"], {"multiple": False})
-        row = next(f for f in lark.records["tblMember000001"].values() if f["open_id"] == OU[1])
-        self.assertEqual((row["person"], row["active"]), ([{"id": OU[1]}], True))
+        self.assertEqual(table["props"][MEMBER_LOGICAL["person"]], {"multiple": False})
+        row = next(f for f in lark.records["tblMember000001"].values() if mf(f, "open_id") == OU[1])
+        self.assertEqual((mf(row, "person"), mf(row, "active")), ([{"id": OU[1]}], True))
         self.assertNotIn("email", row)
         self.assertNotIn("email", lark.tables["tblMember000001"]["fields"])  # name/avatar only, never email
-        self.assertEqual(row["avatar_url"], {"text": f"https://img/{OU[1]}.png", "link": f"https://img/{OU[1]}.png"})
+        self.assertEqual(mf(row, "avatar_url"), {"text": f"https://img/{OU[1]}.png", "link": f"https://img/{OU[1]}.png"})
         # Base returns URL cells as {link, text}; a second run with the same org writes nothing
         lark.writes.clear()
         second = sync_members_to_base(lark, members)
@@ -117,7 +123,7 @@ class MemberSyncTests(unittest.TestCase):
         # someone leaves the contact range -> active=false (never deleted); empty fetch never deactivates
         third = sync_members_to_base(lark, [m for m in members if m["open_id"] != OU[2]])
         self.assertEqual(third["deactivated"], 1)
-        self.assertFalse(next(f for f in lark.records["tblMember000001"].values() if f["open_id"] == OU[2])["active"])
+        self.assertFalse(mf(next(f for f in lark.records["tblMember000001"].values() if mf(f, "open_id") == OU[2]), "active"))
         self.assertEqual(sync_members_to_base(lark, [])["deactivated"], 0)
 
     def test_engine_sync_feeds_owner_resolution(self):
@@ -197,7 +203,7 @@ class UserSourceTests(unittest.TestCase):
         self.assertFalse(failed["complete"])
         self.assertIn("token expired", failed["user_source"]["error"])
         self.assertEqual(failed["base"]["deactivated"], 0)
-        self.assertTrue(next(f for f in lark.records["tblMember000001"].values() if f["name"] == "Bích Ngọc")["active"])
+        self.assertTrue(mf(next(f for f in lark.records["tblMember000001"].values() if mf(f, "name") == "Bích Ngọc"), "active"))
         self.assertIn("Bích Ngọc", [m["name"] for m in self.store.list_members()])
 
     def test_legacy_email_column_is_deleted(self):

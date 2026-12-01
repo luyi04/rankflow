@@ -10,17 +10,19 @@ import {
   WATCHLIST_SETTINGS_FIELDS as W,
   WATCHLIST_SETTINGS_TABLE_ID,
 } from '../config';
+import { isDefaultWatchlist } from '../utils/status';
+import { parseScheduleTz } from '../utils/time';
 import type { DataSourceMode } from '../types';
 import { asNumber, asString } from '../utils/cellValue';
+import { zh } from '../i18n/zh-CN';
+import { formatLocal } from '../utils/time';
 import { asBoolCell, parseDays, type DayToken, type Schedule } from '../utils/schedule';
 import demoRunStatus from './demo-run-status.json';
 import { errMessage, listRecords, tableById, tryBitable } from './schema';
 
-const ICT_MS = 7 * 3600 * 1000;
-
 export interface RunStatus {
   mode: DataSourceMode;
-  /** ICT timestamp of the latest crawl (started_at / last_run_at). */
+  /** Shanghai-time timestamp of the latest crawl (started_at / last_run_at). */
   runAt: string | null;
   status: string;
   pairsTotal: number | null;
@@ -36,25 +38,9 @@ export interface RunStatus {
   watchlistId?: string | null;
 }
 
-/** Format a timestamp (ISO / epoch-ms text) as 'DD/MM/YYYY HH:MM ICT'. Missing → '—'. */
-export function formatIct(raw: string | number | null | undefined): string {
-  if (raw == null || raw === '') return '—';
-  let ms: number;
-  if (typeof raw === 'number' && Number.isFinite(raw)) {
-    ms = raw < 1e12 ? raw * 1000 : raw;
-  } else {
-    const s = String(raw).trim();
-    if (!s) return '—';
-    const parsed = Date.parse(s);
-    if (!Number.isFinite(parsed)) return s;
-    ms = parsed;
-  }
-  const t = new Date(ms + ICT_MS);
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${p(t.getUTCDate())}/${p(t.getUTCMonth() + 1)}/${t.getUTCFullYear()} ${p(t.getUTCHours())}:${p(
-    t.getUTCMinutes()
-  )} ICT`;
-}
+/** Format a timestamp as 'YYYY-MM-DD HH:MM 上海时间'. Missing → '—'. */
+export const formatIct = formatLocal;
+export { formatLocal };
 
 function field(rec: IRecord, id: string): unknown {
   return rec.fields?.[id];
@@ -71,7 +57,7 @@ function scheduleFromWatchlist(rec: IRecord | undefined): { schedule: Schedule |
   const enabled = asBoolCell(enabledRaw, asString(enabledRaw));
   const { days } = parseDays(daysRaw);
   return {
-    schedule: hasStructured ? { enabled, days: days as DayToken[], time } : null,
+    schedule: hasStructured ? { enabled, days: days as DayToken[], time, tz: parseScheduleTz(asString(field(rec, W.schedule_tz))) } : null,
     scheduleNote: asString(field(rec, W.schedule_note)),
     lastPulledAt: asString(field(rec, W.last_pulled_at)),
     lastRunAt: asString(field(rec, W.last_run_at)),
@@ -110,13 +96,13 @@ export async function loadRunStatus(): Promise<RunStatus> {
   const bitable = await tryBitable();
   if (!bitable || !WATCHLIST_SETTINGS_TABLE_ID) {
     return demoStatus(
-      bitable ? 'Chưa resolve được bảng watchlist.' : 'Host bitable không khả dụng (chạy ngoài Base).'
+      bitable ? zh.errors.unresolvedWatchlist : zh.errors.hostUnavailableStatus
     );
   }
   try {
     const wlRecs = await listRecords(await tableById(bitable, WATCHLIST_SETTINGS_TABLE_ID));
     const wl =
-      wlRecs.find((r) => asString(field(r, W.watchlist_id)) === DEFAULT_WATCHLIST_ID) || wlRecs[0];
+      wlRecs.find((r) => isDefaultWatchlist(asString(field(r, W.watchlist_id)))) || wlRecs[0];
     const meta = scheduleFromWatchlist(wl);
 
     let loadError: string | undefined;
@@ -126,7 +112,7 @@ export async function loadRunStatus(): Promise<RunStatus> {
         const runs = await listRecords(await tableById(bitable, CRAWL_RUN_TABLE_ID));
         const mine = runs.filter((r) => {
           const id = asString(field(r, C.watchlist_id));
-          return !id || id === DEFAULT_WATCHLIST_ID || id === meta.watchlistId;
+          return !id || isDefaultWatchlist(id) || id === meta.watchlistId || isDefaultWatchlist(meta.watchlistId);
         });
         latest = mine.sort((a, b) => startedMs(b) - startedMs(a))[0];
       } catch (e) {
@@ -156,6 +142,6 @@ export async function loadRunStatus(): Promise<RunStatus> {
       watchlistId: meta.watchlistId || DEFAULT_WATCHLIST_ID,
     };
   } catch (e) {
-    return demoStatus(`Không đọc được trạng thái lần chạy: ${errMessage(e)}`);
+    return demoStatus(zh.errors.readStatus(errMessage(e)));
   }
 }

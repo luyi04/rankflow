@@ -48,7 +48,7 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(self.store.status()["runs"][0]["status"], "success")
         self.assertEqual(self.store.status()["outbox"], 4)
         row = self.store.db.execute("SELECT payload FROM outbox WHERE kind='snapshots' AND key LIKE ?", (f"%:{ASIN_A}:%",)).fetchone()
-        self.assertEqual(json.loads(row[0])["status"], "ranked")
+        self.assertEqual(json.loads(row[0])["status"], "已排名")
         with self.assertRaises(ValueError):
             self.store.complete(job["job_id"], job["lease_token"], [])
 
@@ -73,7 +73,7 @@ class StoreTests(unittest.TestCase):
 class FakeLark:
     def __init__(self):
         self.records = {
-            "watchlists": [{"record_id": "rec-w", "fields": {"watchlist_id": "team", "schedule_enabled": True, "schedule_days": "Mon,Tue,Wed,Thu,Fri,Sat,Sun", "schedule_time": datetime.now(ZoneInfo("Asia/Bangkok")).strftime("%H:%M"), "top_n": 100}}],
+            "watchlists": [{"record_id": "rec-w", "fields": {"watchlist_id": "team", "schedule_enabled": True, "schedule_days": "Mon,Tue,Wed,Thu,Fri,Sat,Sun", "schedule_time": datetime.now(ZoneInfo("Asia/Shanghai")).strftime("%H:%M"), "schedule_tz": "上海时间", "top_n": 100}}],
             "items": [{"record_id": "rec-i", "fields": {"watchlist_id": "team", "enabled": True, "asin": ASIN_A, "keyword": "straw"}}],
             "requests": [{"record_id": "rec-r", "fields": {"request_id": "req-1", "watchlist_id": "team", "status": "pending", "requested_at": datetime.now(timezone.utc).isoformat()}}],
             "snapshots": [], "runs": [],
@@ -110,7 +110,7 @@ class EngineTests(StoreTests):
             self.store.complete(job["job_id"], job["lease_token"], [{"asin": ASIN_A, "status": "found", "organic_rank": 4}])
         engine.sync(100)
         self.assertEqual(self.store.status()["outbox"], 0)
-        self.assertEqual(fake.records["requests"][0]["fields"]["status"], "done")
+        self.assertEqual(fake.records["requests"][0]["fields"]["status"], "已完成")
         self.assertEqual(len(fake.records["snapshots"]), 2)
 
     def test_request_done_only_after_its_snapshots_are_in_base(self):
@@ -135,10 +135,10 @@ class EngineTests(StoreTests):
         engine.sync(3)  # small batches: the request must not jump ahead of its snapshots
         while self.store.status()["outbox"]:
             engine.sync(3)
-        done_at = order.index(("requests", "done", run_id))
+        done_at = order.index(("requests", "已完成", run_id))
         snap_at = [i for i, (k, _, r) in enumerate(order) if k == "snapshots" and r == run_id]
         self.assertTrue(snap_at and max(snap_at) < done_at, order)
-        self.assertEqual(req["fields"]["status"], "done")
+        self.assertEqual(req["fields"]["status"], "已完成")
 
     def test_failing_snapshot_does_not_block_request_forever(self):
         fake = FakeLark()
@@ -148,7 +148,7 @@ class EngineTests(StoreTests):
             self.store.complete(job["job_id"], job["lease_token"], [{"asin": ASIN_A, "status": "found", "organic_rank": 4}])
         self.store.db.execute("UPDATE outbox SET attempts=5, next_at='9999' WHERE kind='snapshots'")
         engine.sync(100)
-        self.assertEqual(fake.records["requests"][0]["fields"]["status"], "done")
+        self.assertEqual(fake.records["requests"][0]["fields"]["status"], "已完成")
         self.store.db.execute("UPDATE outbox SET attempts=1 WHERE kind='snapshots'")
 
     def test_concurrent_ticks_do_not_double_write(self):
@@ -192,7 +192,7 @@ class LarkMappingTests(unittest.TestCase):
 
         lark = Recorder()
         self.assertEqual(lark.write("snapshots", {"run_id": "rf-1", "status": "ranked", "position_on_page": "3"}), "rec-created")
-        self.assertEqual(lark.requests[-1][2]["fields"], {"run_id": "rf-1", "status": "ranked", "position_on_page": "3"})
+        self.assertEqual(lark.requests[-1][2]["fields"], {"run_id": "rf-1", "status": "已排名", "position_on_page": "3"})
 
     def test_url_field_written_as_link_object(self):
         class Recorder(Lark):
@@ -252,3 +252,89 @@ class HTTPTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class I18nTokenTests(unittest.TestCase):
+    def test_watchlist_alias_and_status_maps(self):
+        from backend.rankflow import (
+            DEFAULT_WATCHLIST_ID, canonical_watchlist, is_default_watchlist, watchlist_aliases,
+            snapshot_logical, snapshot_display, run_display, request_display, request_logical,
+            is_final_request_status, schedule_tz_iana, schedule_tz_display, display_payload,
+        )
+        self.assertEqual(DEFAULT_WATCHLIST_ID, "默认")
+        self.assertEqual(canonical_watchlist("default"), "默认")
+        self.assertEqual(canonical_watchlist("Default"), "默认")
+        self.assertEqual(canonical_watchlist("默认"), "默认")
+        self.assertEqual(canonical_watchlist("team"), "team")
+        self.assertTrue(is_default_watchlist("default"))
+        self.assertIn("default", watchlist_aliases("默认"))
+        self.assertEqual(snapshot_logical("已排名"), "found")
+        self.assertEqual(snapshot_logical("ranked"), "found")
+        self.assertEqual(snapshot_display("found"), "已排名")
+        self.assertEqual(snapshot_display("unverified_blocked"), "未验证（拦截）")
+        self.assertEqual(run_display("success"), "成功")
+        self.assertEqual(run_display("partial"), "部分成功")
+        self.assertEqual(request_display("done"), "已完成")
+        self.assertEqual(request_logical("等待中"), "pending")
+        self.assertTrue(is_final_request_status("已完成"))
+        self.assertTrue(is_final_request_status("done"))
+        self.assertEqual(schedule_tz_iana(""), "America/Los_Angeles")
+        self.assertEqual(schedule_tz_iana("美西时间"), "America/Los_Angeles")
+        self.assertEqual(schedule_tz_iana("上海时间"), "Asia/Shanghai")
+        self.assertEqual(schedule_tz_display("America/Los_Angeles"), "美西时间")
+        payload = display_payload("snapshots", {"status": "ranked", "watchlist_id": "default"})
+        self.assertEqual(payload["status"], "已排名")
+        self.assertEqual(payload["watchlist_id"], "默认")
+
+    def test_get_watchlist_reads_legacy_default_id(self):
+        import tempfile
+        from pathlib import Path
+        from backend.rankflow import Store, now_iso
+        tmp = tempfile.TemporaryDirectory()
+        store = Store(str(Path(tmp.name) / "t.sqlite3"))
+        try:
+            store.db.execute("INSERT INTO watchlists(watchlist_id,name,zip,top_n,sponsored,updated_at) VALUES(?,?,?,?,?,?)",
+                             ("default", "Default", "10001", 190, 0, now_iso()))
+            store.db.commit()
+            wl = store.get_watchlist("默认")
+            self.assertEqual(wl["watchlist_id"], "default")
+            self.assertEqual(wl["name"], "Default")
+            wl2 = store.get_watchlist("default")
+            self.assertEqual(wl2["watchlist_id"], "default")
+        finally:
+            store.db.close()
+            tmp.cleanup()
+
+
+class ScheduleTimezoneTests(StoreTests):
+    def test_pull_uses_watchlist_schedule_timezone(self):
+        """A clock time that matches Asia/Shanghai but not US Pacific must not fire when tz is 美西时间."""
+        from datetime import datetime, timezone
+        from zoneinfo import ZoneInfo
+        from backend.rankflow import Engine
+        sh = datetime.now(ZoneInfo("Asia/Shanghai"))
+        pt = datetime.now(ZoneInfo("America/Los_Angeles"))
+        if sh.strftime("%H:%M") == pt.strftime("%H:%M"):
+            self.skipTest("Shanghai and Pacific clocks currently show the same HH:MM")
+        if sh.weekday() != pt.weekday():
+            # still a valid check: days are all days below
+            pass
+        fake = FakeLark()
+        # Override fixture: time = current Shanghai HH:MM, tz = 美西时间, all days, enabled.
+        fake.records["watchlists"][0]["fields"].update({
+            "schedule_enabled": True,
+            "schedule_days": "Mon,Tue,Wed,Thu,Fri,Sat,Sun",
+            "schedule_time": sh.strftime("%H:%M"),
+            "schedule_tz": "美西时间",
+        })
+        # No pending request — only the schedule path should be able to enqueue
+        fake.records["requests"] = []
+        engine = Engine(self.store, fake)
+        engine.pull()
+        # Should not enqueue from schedule because Pacific clock != Shanghai HH:MM
+        self.assertEqual(self.store.status()["runs"], [])
+
+        # Same clock in 美西时间 should enqueue
+        fake.records["watchlists"][0]["fields"]["schedule_time"] = pt.strftime("%H:%M")
+        engine.pull()
+        self.assertEqual(len(self.store.status()["runs"]), 1)

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { zh } from '../i18n/zh-CN';
 import { filterOwners, initials, type OwnerOption } from '../data/members';
 
 interface Props {
@@ -87,7 +88,7 @@ export function OwnerPicker({ value, options, onChange, disabled = false, footno
           disabled={disabled}
           aria-haspopup="listbox"
           aria-expanded={open}
-          title={selected ? `${selected.name}${selected.enName && selected.enName !== selected.name ? ` · ${selected.enName}` : ''}` : 'Chọn owner'}
+          title={selected ? `${selected.name}${selected.enName && selected.enName !== selected.name ? ` · ${selected.enName}` : ''}` : zh.owner.choose}
         >
           {selected ? (
             <>
@@ -95,14 +96,14 @@ export function OwnerPicker({ value, options, onChange, disabled = false, footno
               <span className="op-name">{selected.name}</span>
             </>
           ) : (
-            <span className="op-placeholder">Chọn owner…</span>
+            <span className="op-placeholder">{zh.owner.choosePlaceholder}</span>
           )}
           <span className="op-caret" aria-hidden>
             ▾
           </span>
         </button>
         {selected && !disabled && (
-          <button type="button" className="op-clear" title="Bỏ owner" aria-label="Bỏ owner" onClick={() => choose('')}>
+          <button type="button" className="op-clear" title={zh.owner.clear} aria-label={zh.owner.clear} onClick={() => choose('')}>
             ×
           </button>
         )}
@@ -113,10 +114,10 @@ export function OwnerPicker({ value, options, onChange, disabled = false, footno
             ref={input}
             className="filter-input op-search"
             value={query}
-            placeholder={`Tìm trong ${options.length} người (tên, phòng ban)…`}
+            placeholder={zh.owner.search(options.length)}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={onKey}
-            aria-label="Tìm owner"
+            aria-label={zh.owner.searchAria}
           />
           <ul className="op-list" role="listbox" ref={list}>
             <li
@@ -130,7 +131,7 @@ export function OwnerPicker({ value, options, onChange, disabled = false, footno
                 choose('');
               }}
             >
-              — Không owner —
+              {zh.owner.none}
             </li>
             {rows.map((o, i) => (
               <li
@@ -151,13 +152,13 @@ export function OwnerPicker({ value, options, onChange, disabled = false, footno
                     {o.name}
                     {o.enName && o.enName !== o.name ? <span className="muted"> · {o.enName}</span> : null}
                   </span>
-                  <span className="op-item-sub">{o.departments || (o.source === 'owner' ? 'owner hiện có' : '')}</span>
+                  <span className="op-item-sub">{o.departments || (o.source === 'owner' ? zh.owner.existing : '')}</span>
                 </span>
                 {o.id === value && <span className="op-check">✓</span>}
               </li>
             ))}
-            {!matches.length && <li className="op-empty">Không tìm thấy “{query}”</li>}
-            {matches.length > MAX_SHOWN && <li className="op-empty">… còn {matches.length - MAX_SHOWN} người — gõ thêm để lọc</li>}
+            {!matches.length && <li className="op-empty">{zh.owner.notFound(query)}</li>}
+            {matches.length > MAX_SHOWN && <li className="op-empty">{zh.owner.more(matches.length - MAX_SHOWN)}</li>}
           </ul>
           {footnote && <div className="op-foot">{footnote}</div>}
         </div>

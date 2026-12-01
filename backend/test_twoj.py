@@ -130,11 +130,11 @@ class ProtocolTests(Base):
         ranked = [r for r in data["rows"] if r["status"] == "ranked"]
         for r in ranked:
             p = snaps[f'{run_id}:{r["asin"]}:{r["keyword"]}']
-            self.assertEqual((p["status"], p["organic_rank"], p["position_on_page"], p["snapshot_day"]), ("ranked", r["organicRank"], f'#{r["positionOnPage"]} P{r["pageNumber"]}', "2026-09-29"))
+            self.assertEqual((p["status"], p["organic_rank"], p["position_on_page"], p["snapshot_day"]), ("已排名", r["organicRank"], f'#{r["positionOnPage"]} P{r["pageNumber"]}', "2026-09-29"))
         p = snaps[f"{run_id}:B0TEST0008:halloween mug"]
         self.assertEqual(p["position_on_page"], "#18 P4")
         nf = next(r for r in data["rows"] if r["status"].startswith("not_found"))
-        self.assertEqual(snaps[f'{run_id}:{nf["asin"]}:{nf["keyword"]}']["status"], "not_found")
+        self.assertEqual(snaps[f'{run_id}:{nf["asin"]}:{nf["keyword"]}']["status"], "未找到")
         self.assertIsNone(snaps[f'{run_id}:{nf["asin"]}:{nf["keyword"]}']["position_on_page"])
         run = self.outbox("runs")[run_id]
         self.assertEqual((run["pairs_total"], run["pairs_found"], run["pairs_not_found"], run["pairs_failed"]), (41, len(ranked), 41 - len(ranked), 0))
@@ -173,7 +173,7 @@ class ProtocolTests(Base):
             with self.assertRaises(LeaseError):
                 self.store.heartbeat_run(job["lease_token"])
         self.assertEqual(self.store.db.execute("SELECT status FROM runs WHERE id=?", (run_id,)).fetchone()[0], "failed")
-        self.assertEqual(self.outbox("snapshots")[f"{run_id}:{A1}:k1"]["status"], "unverified_parser_error")
+        self.assertEqual(self.outbox("snapshots")[f"{run_id}:{A1}:k1"]["status"], "未验证（解析失败）")
         events = [e["kind"] for e in self.store.status()["events"]]
         self.assertIn("watchdog", events)
 
@@ -184,7 +184,7 @@ class ProtocolTests(Base):
         self.assertTrue(self.store.cancel_run(run_id))
         with self.assertRaises(LeaseError):
             self.store.heartbeat_run(job["lease_token"])
-        self.assertEqual(self.outbox("runs")[run_id]["status"], "failed")
+        self.assertEqual(self.outbox("runs")[run_id]["status"], "失败")
 
     def test_position_label_and_row_mapping(self):
         self.assertEqual(page_pos_label(2, 7), "#7 P2")

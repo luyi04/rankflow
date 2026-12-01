@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { zh } from '../i18n/zh-CN';
 
 type Range = { from: string; to: string };
 type Preset = 'all' | '7' | '14' | '30' | 'custom';
@@ -11,7 +12,7 @@ interface Props {
   onApply: (range: Range) => void;
 }
 
-const weekdays = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+const weekdays = ['日', '一', '二', '三', '四', '五', '六'];
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const monthOf = (day: string) => day ? day.slice(0, 7) : iso(new Date()).slice(0, 7);
 const shiftMonth = (month: string, delta: number) => {
@@ -24,10 +25,10 @@ const shiftDays = (day: string, delta: number) => {
 };
 const monthLabel = (month: string) => {
   const [year, index] = month.split('-').map(Number);
-  return new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' })
+  return new Intl.DateTimeFormat('zh-CN', { month: 'long', year: 'numeric', timeZone: 'UTC' })
     .format(new Date(Date.UTC(year, index - 1, 1))).toUpperCase();
 };
-const formatDay = (day: string) => day ? `${day.slice(8, 10)}/${day.slice(5, 7)}/${day.slice(0, 4)}` : 'Chọn ngày';
+const formatDay = (day: string) => day || zh.date.pickDay;
 
 function Calendar({ month, range, minDay, maxDay, onSelect, onMonthChange, title }: {
   month: string;
@@ -45,9 +46,9 @@ function Calendar({ month, range, minDay, maxDay, onSelect, onMonthChange, title
   return <div className="range-calendar">
     <div className="range-calendar-title">{title}</div>
     <div className="range-calendar-head">
-      <button type="button" onClick={() => onMonthChange(shiftMonth(month, -1))} aria-label={`Previous month, ${title}`}>‹</button>
+      <button type="button" onClick={() => onMonthChange(shiftMonth(month, -1))} aria-label={`${zh.date.prevMonth}，${title}`}>‹</button>
       <strong>{monthLabel(month)}</strong>
-      <button type="button" onClick={() => onMonthChange(shiftMonth(month, 1))} aria-label={`Next month, ${title}`}>›</button>
+      <button type="button" onClick={() => onMonthChange(shiftMonth(month, 1))} aria-label={`${zh.date.nextMonth}，${title}`}>›</button>
     </div>
     <div className="range-calendar-grid range-weekdays">{weekdays.map((d, i) => <span key={i}>{d}</span>)}</div>
     <div className="range-calendar-grid">
@@ -103,21 +104,21 @@ export function DateRangePicker({ from, to, minDay, maxDay, onApply }: Props): R
   };
 
   return <div className="date-range-control" ref={root}>
-    <select className="date-range-auto" aria-label="Auto date range" value={preset} onChange={e => applyPreset(e.target.value as Preset)}>
-      <option value="all">All dates</option><option value="7">Last 7 days</option><option value="14">Last 14 days</option><option value="30">Last 30 days</option><option value="custom">Custom range…</option>
+    <select className="date-range-auto" aria-label={zh.date.autoRange} value={preset} onChange={e => applyPreset(e.target.value as Preset)}>
+      <option value="all">{zh.date.allDates}</option><option value="7">{zh.date.last7}</option><option value="14">{zh.date.last14}</option><option value="30">{zh.date.last30}</option><option value="custom">{zh.date.custom}</option>
     </select>
     <button type="button" className="date-range-trigger" aria-expanded={open} onClick={() => open ? setOpen(false) : openPicker()}>
-      {from || to ? `${formatDay(from)} → ${formatDay(to)}` : 'Chọn khoảng ngày'} <span>▾</span>
+      {from || to ? `${formatDay(from)} → ${formatDay(to)}` : zh.date.pickRange} <span>▾</span>
     </button>
-    {open && <div className="date-range-popover" role="dialog" aria-label="Select date range">
+    {open && <div className="date-range-popover" role="dialog" aria-label={zh.date.selectRange}>
       <div className="date-range-months">
-        <Calendar title="Start Date" month={startMonth} range={draft} minDay={minDay} maxDay={maxDay} onSelect={selectDay} onMonthChange={setStartMonth} />
-        <Calendar title="End Date" month={endMonth} range={draft} minDay={minDay} maxDay={maxDay} onSelect={selectDay} onMonthChange={setEndMonth} />
+        <Calendar title={zh.date.startDate} month={startMonth} range={draft} minDay={minDay} maxDay={maxDay} onSelect={selectDay} onMonthChange={setStartMonth} />
+        <Calendar title={zh.date.endDate} month={endMonth} range={draft} minDay={minDay} maxDay={maxDay} onSelect={selectDay} onMonthChange={setEndMonth} />
       </div>
       <div className="date-range-actions">
-        <span>{draft.from ? `${formatDay(draft.from)} → ${formatDay(draft.to)}` : 'Tất cả ngày'}</span>
-        <button type="button" onClick={() => setOpen(false)}>Cancel</button>
-        <button type="button" className="btn-primary" disabled={!draft.from || !draft.to} onClick={() => { onApply(draft); setOpen(false); }}>Apply</button>
+        <span>{draft.from ? `${formatDay(draft.from)} → ${formatDay(draft.to)}` : zh.date.allDays}</span>
+        <button type="button" onClick={() => setOpen(false)}>{zh.date.cancel}</button>
+        <button type="button" className="btn-primary" disabled={!draft.from || !draft.to} onClick={() => { onApply(draft); setOpen(false); }}>{zh.date.apply}</button>
       </div>
     </div>}
   </div>;

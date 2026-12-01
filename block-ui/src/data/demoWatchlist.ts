@@ -9,7 +9,7 @@ const demoWatchlist = {
     "zip": "10001",
     "top_n": 190,
     "sponsored": false,
-    "schedule_note": "Tắt lịch",
+    "schedule_note": "未开启定时采集",
     "schedule_enabled": false,
     "schedule_days": [
       "Tue",

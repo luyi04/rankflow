@@ -1,7 +1,9 @@
 import React, { useMemo } from 'react';
+import { zh } from '../i18n/zh-CN';
 import type { RankSnapshot } from '../types';
 import { amazonDpUrl } from '../utils/amazon';
 import { formatPagePos } from '../utils/pagePos';
+import { isRankedStatus, snapshotLabel } from '../utils/status';
 
 export interface TimelineTarget {
   asin: string;
@@ -28,7 +30,7 @@ function isPlottable(p: TimelinePoint): boolean {
   return (
     p.organic_rank != null &&
     Number.isFinite(p.organic_rank) &&
-    p.status !== 'not_found'
+    isRankedStatus(p.status)
   );
 }
 
@@ -81,7 +83,7 @@ function RankTimelineChart({
       className="timeline-chart"
       viewBox={`0 0 ${W} ${H}`}
       role="img"
-      aria-label="Organic rank over time"
+      aria-label={zh.timeline.chartAria}
     >
       {/* grid + axes */}
       {yTicks.map((t) => (
@@ -166,7 +168,7 @@ function RankTimelineChart({
           textAnchor="middle"
           className="timeline-empty"
         >
-          No ranked points in range
+          该范围内没有已排名的点
         </text>
       )}
     </svg>
@@ -209,7 +211,7 @@ export function KeywordTimeline({
         className="timeline-panel"
         role="dialog"
         aria-modal="true"
-        aria-label={`Rank timeline for ${target.keyword}`}
+        aria-label={zh.timeline.aria(target.keyword)}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="timeline-panel-header">
@@ -223,14 +225,14 @@ export function KeywordTimeline({
               >
                 {target.asin}
               </a>
-              <span className="muted"> · rank over time</span>
+              <span className="muted"> · {zh.timeline.overTime}</span>
             </div>
           </div>
           <button
             type="button"
             className="timeline-close"
             onClick={onClose}
-            aria-label="Close"
+            aria-label={zh.timeline.close}
           >
             ×
           </button>
@@ -242,11 +244,11 @@ export function KeywordTimeline({
           <table className="timeline-table">
             <thead>
               <tr>
-                <th>day</th>
-                <th>rank</th>
-                <th>position_on_page</th>
-                <th>status</th>
-                <th>price_cents</th>
+                <th>{zh.timeline.day}</th>
+                <th>{zh.timeline.rank}</th>
+                <th>{zh.timeline.position}</th>
+                <th>{zh.timeline.status}</th>
+                <th>{zh.timeline.price}</th>
               </tr>
             </thead>
             <tbody>
@@ -259,14 +261,14 @@ export function KeywordTimeline({
                   <td>
                     {formatPagePos(p.page_number, p.position_on_page) ?? '—'}
                   </td>
-                  <td>{p.status || '—'}</td>
+                  <td>{snapshotLabel(p.status)}</td>
                   <td>{p.price_cents == null ? '—' : p.price_cents}</td>
                 </tr>
               ))}
               {!byDay.length && (
                 <tr>
                   <td colSpan={5} className="muted">
-                    No snapshot rows for this ASIN × keyword
+                    {zh.timeline.empty}
                   </td>
                 </tr>
               )}

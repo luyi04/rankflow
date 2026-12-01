@@ -17,6 +17,7 @@ import { parsePagePos } from '../utils/pagePos';
 import { errMessage, listRecords, tableById, tryBitable } from './schema';
 import { SNAPSHOT_OPTIONAL_FIELDS as OPT } from './schema';
 import demoSnapshots from './demo-snapshots.json';
+import { zh } from '../i18n/zh-CN';
 
 function field(rec: IRecord, id: string): unknown {
   return rec.fields?.[id];
@@ -120,8 +121,8 @@ export async function loadSnapshots(): Promise<LoadResult> {
   if (!bitable || !SNAPSHOT_TABLE_ID) {
     return demoResult(
       bitable
-        ? 'Chưa resolve được bảng snapshot (schema). Chạy ngoài Base hoặc bảng chưa tạo.'
-        : 'Host bitable không khả dụng (chạy ngoài iframe Base). Đang dùng dữ liệu mẫu — không phải rank live.'
+        ? zh.errors.unresolvedSnapshot
+        : zh.errors.hostUnavailableDemo
     );
   }
   try {
@@ -141,7 +142,7 @@ export async function loadSnapshots(): Promise<LoadResult> {
     }
     return { rows, mode: 'bitable' };
   } catch (e) {
-    return demoResult(`Không đọc được snapshot: ${errMessage(e)}`);
+    return demoResult(zh.errors.readSnapshot(errMessage(e)));
   }
 }
 

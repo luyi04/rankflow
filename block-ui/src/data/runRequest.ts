@@ -1,5 +1,5 @@
 /**
- * 'Chạy ngay' queue: write a pending run_request row; optional best-effort wake webhook.
+ * '立即采集' queue: write a pending run_request row; optional best-effort wake webhook.
  * Base write is the source of truth. WAKE_WEBHOOK_URL empty → Base-only.
  */
 import type { IRecord } from '@lark-opdev/block-bitable-api';
@@ -10,11 +10,11 @@ import {
   WAKE_WEBHOOK_AUTH,
   WAKE_WEBHOOK_URL,
 } from '../config';
+import { isActiveRequestStatus, isDefaultWatchlist, REQUEST_STATUS_PENDING, requestLogical } from '../utils/status';
 import { asString } from '../utils/cellValue';
-import { isoIct } from '../utils/schedule';
+import { zh } from '../i18n/zh-CN';
+import { DISPLAY_TZ_MS, isoLocal } from '../utils/time';
 import { errMessage, listRecords, tableById, tryBitable } from './schema';
-
-const ACTIVE = new Set(['pending', 'claimed', 'running']);
 
 export interface RunRequest {
   requestId: string;
@@ -30,7 +30,7 @@ export interface RunRequest {
 }
 
 export function isActive(r: RunRequest | null | undefined): boolean {
-  return !!r && ACTIVE.has((r.status || '').toLowerCase());
+  return !!r && isActiveRequestStatus(r.status);
 }
 
 function field(rec: IRecord, id: string): unknown {
@@ -58,8 +58,8 @@ function requestedMs(r: RunRequest): number {
 }
 
 function newRequestId(at = new Date()): string {
-  // rr-YYYYMMDD-HHMMSS-xxxx in ICT wall clock
-  const ict = new Date(at.getTime() + 7 * 3600 * 1000);
+  // rr-YYYYMMDD-HHMMSS-xxxx in Asia/Shanghai wall clock
+  const ict = new Date(at.getTime() + DISPLAY_TZ_MS);
   const p = (n: number) => String(n).padStart(2, '0');
   const stamp =
     `${ict.getUTCFullYear()}${p(ict.getUTCMonth() + 1)}${p(ict.getUTCDate())}-` +
@@ -94,7 +94,7 @@ export async function loadLatestRequest(): Promise<RunRequest | null> {
   const recs = await listRecords(await tableById(bitable, RUN_REQUEST_TABLE_ID));
   const mine = recs
     .map(recordToRequest)
-    .filter((r) => !r.watchlistId || r.watchlistId === DEFAULT_WATCHLIST_ID);
+    .filter((r) => !r.watchlistId || isDefaultWatchlist(r.watchlistId));
   if (!mine.length) return null;
   return mine.sort((a, b) => requestedMs(b) - requestedMs(a))[0];
 }
@@ -102,7 +102,7 @@ export async function loadLatestRequest(): Promise<RunRequest | null> {
 export async function createRunRequest(): Promise<RunRequest> {
   const bitable = await tryBitable();
   if (!bitable || !RUN_REQUEST_TABLE_ID) {
-    throw new Error('Base không khả dụng — không gửi được yêu cầu Chạy ngay.');
+    throw new Error(zh.errors.baseUnavailableRunNow);
   }
   let requestedBy = 'ui';
   try {
@@ -110,21 +110,21 @@ export async function createRunRequest(): Promise<RunRequest> {
   } catch {
     requestedBy = 'ui';
   }
-  const requestedAt = isoIct();
+  const requestedAt = isoLocal();
   const requestId = newRequestId();
   const fields: Record<string, unknown> = {
     [F.request_id]: requestId,
     [F.watchlist_id]: DEFAULT_WATCHLIST_ID,
     [F.requested_by]: requestedBy,
     [F.requested_at]: requestedAt,
-    [F.status]: 'pending',
-    [F.note]: 'Chạy ngay (extension)',
+    [F.status]: REQUEST_STATUS_PENDING,
+    [F.note]: zh.errors.runNowNote,
   };
   try {
     const table = await tableById(bitable, RUN_REQUEST_TABLE_ID);
     await table.addRecord({ fields: fields as never });
   } catch (e) {
-    throw new Error(`Không ghi được run_request: ${errMessage(e)}`);
+    throw new Error(zh.errors.writeRequest(errMessage(e)));
   }
   void signalWake({
     type: 'run_now',
@@ -136,9 +136,9 @@ export async function createRunRequest(): Promise<RunRequest> {
   return {
     requestId,
     watchlistId: DEFAULT_WATCHLIST_ID,
-    status: 'pending',
+    status: REQUEST_STATUS_PENDING,
     requestedAt,
     requestedBy,
-    note: 'Chạy ngay (extension)',
+    note: zh.errors.runNowNote,
   };
 }

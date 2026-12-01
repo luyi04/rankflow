@@ -8,7 +8,7 @@
   "pairsFailed": 0,
   "error": null,
   "lastPulledAt": "2026-09-25T08:34:00+07:00",
-  "scheduleNote": "Tắt lịch (Tue–Fri 09:55 ICT)",
+  "scheduleNote": "已关闭定时（周二至周五 09:55 上海时间）",
   "schedule": {
     "enabled": false,
     "days": ["Tue", "Wed", "Thu", "Fri"],

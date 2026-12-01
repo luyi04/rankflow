@@ -1,16 +1,16 @@
 {
   "name": "rankflow-block-ui",
-  "version": "0.2.11",
+  "version": "0.2.13",
   "private": true,
-  "description": "Rank Track Table View Extension — heatmap + Bộ key + Chạy ngay",
+  "description": "Rank Track Table View Extension — heatmap + 监控词 + 立即采集",
   "scripts": {
     "start": "webpack serve --mode development --config webpack.config.js",
     "dev": "npm run start",
     "check": "node scripts/check-ids.js",
     "typecheck": "tsc --noEmit",
-    "test": "npm run check && npm run typecheck && node scripts/test-owner.js",
+    "test": "npm run check && npm run typecheck && node scripts/test-owner.js && node scripts/test-schedule.js",
     "build": "npm run check && webpack --mode production --config webpack.config.js",
-    "upload": "STRICT=1 npm run build && opdev upload ./dist -t block -v $npm_package_version -d \"Rank Track heatmap $npm_package_version\""
+    "upload": "STRICT=1 npm run build && opdev upload ./dist -t block -v $npm_package_version -d \"亚马逊自然排名热力图 $npm_package_version\""
   },
   "dependencies": {
     "@lark-opdev/block-bitable-api": "^0.4.0",

@@ -1221,12 +1221,23 @@ button:disabled {
 .ks-sched-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 12px; }
 .ks-sched-head h3 { margin: 0; font-size: 14px; font-weight: 650; }
 .ks-sched-tz {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-size: 11px;
   color: var(--accent);
+}
+.ks-sched-tz-label { font-weight: 600; }
+.ks-tz-select {
+  font: inherit;
+  font-size: 11px;
+  color: var(--accent);
+  background: var(--card, #fff);
   border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
   border-radius: 999px;
-  padding: 0 8px;
+  padding: 1px 8px;
 }
+.ks-sched-equiv { color: var(--muted); font-size: 11px; }
 .ks-sched-ro { font-size: 11px; color: var(--demo); margin-left: auto; }
 .ks-sched-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 .ks-sched-help { margin: 0; font-size: 11px; color: var(--muted); }
